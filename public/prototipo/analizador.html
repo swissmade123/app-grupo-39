@@ -175,7 +175,7 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
         <h2>Medidas del tiro</h2>
         <p class="hint">Así llegarían a la tabla MEDICIÓN (vista lateral). El diagnóstico las compara con los RANGO.</p>
         <div class="tblwrap"><table><thead><tr><th>Variable</th><th>Valor</th><th>Fiabilidad</th></tr></thead><tbody id="meas"></tbody></table></div>
-        <div class="note warn" id="limits"><b>Varios tiros en un vídeo.</b> El analizador busca los momentos en que la muñeca sube por encima de la cabeza y analiza cada uno como un tiro (mira hasta 2 minutos de vídeo). Un pase por encima de la cabeza o un rebote también levantan las manos: si sale un "tiro" que no lo es, graba solo los tiros. <b>Lo que este analizador no ve.</b> La detección de pose encuentra articulaciones, no el balón ni los dedos. Por eso la muñeca hace de "balón", el ángulo de salida se mide a mano marcando el balón dos veces, y los errores que se ven de frente (dos manos, torsión, thumb flick, tensión de hombro, rotación de muñeca) necesitan un segundo vídeo frontal, que todavía no analiza.</div>
+        <div class="note warn" id="limits"><b>Varios tiros en un vídeo.</b> El analizador busca los momentos en que una muñeca sube por encima de la cabeza (o por encima del hombro con el brazo estirado) y analiza cada uno como un tiro (mira hasta 2 minutos de vídeo). Es a propósito poco exigente: mejor que sobre algún "tiro" que que falte. Un pase por encima de la cabeza, un rebote o alguien que defiende con los brazos arriba también pueden salir: quítalos con "Quitar este tiro". <b>Lo que este analizador no ve.</b> La detección de pose encuentra articulaciones, no el balón ni los dedos. Por eso la muñeca hace de "balón", el ángulo de salida se mide a mano marcando el balón dos veces, y los errores que se ven de frente (dos manos, torsión, thumb flick, tensión de hombro, rotación de muñeca) necesitan un segundo vídeo frontal, que todavía no analiza.</div>
       </div>
     </div>
   </div>
@@ -312,24 +312,22 @@ function seguirTirador(lista,k){ // lista: [{t,poses}], k: índice del punto má
   return out;
 }
 
-// Pasada rápida (10 fotogramas por segundo): un tiro es un tramo en el que alguna muñeca
-// sube por encima de la nariz. Huecos cortos (< 0,6 s) se unen al mismo tiro. El centro de
-// cada tiro es el fotograma con la muñeca más alta. Para no confundir un tiro con unos brazos
-// que ya estaban arriba (celebrar, defender, el balón entrando), se exige que esa persona
-// tuviera las dos muñecas por debajo de los hombros en el segundo anterior: el tiro SUBE.
-// Aun así puede colarse algo (un pase por encima de la cabeza): por eso se puede quitar un tiro.
+// Pasada rápida (10 fotogramas por segundo). Un fotograma "parece de tiro" si alguna persona tiene:
+//   a) una muñeca por encima de la nariz (casi todos los tiros acaban así), o
+//   b) una muñeca por encima del hombro con ese codo casi estirado (> 150°): tiros con la
+//      suelta más baja, como los de niños o los tiros a dos manos.
+// Los fotogramas seguidos (huecos < 0,6 s) son un mismo tiro y su centro es el de la muñeca
+// más alta. Preferimos que sobre algún "tiro" (se quita con un botón) a que falte uno, así
+// que no se exige nada más.
+const codo=(lm,l)=>ang(lm[L.sh[l]],lm[L.el[l]],lm[L.wr[l]]);
+const pareceTiro=lm=>manosArriba(lm)>0||[0,1].some(l=>lm[L.wr[l]].y<lm[L.sh[l]].y&&codo(lm,l)>150);
 async function buscarTiros(dur){
   const paso=.1,pts=[],N=Math.floor(dur/paso);
   for(let n=0;n<=N;n++){const t=n*paso;pts.push({t,poses:await detectar(t)});if(n%5===0)estado(`Buscando tiros en el vídeo… ${Math.round(t)} de ${Math.round(dur)} s`,n/N*.4)}
   const alto=i=>Math.max(-Infinity,...pts[i].poses.map(manosArriba));
   const tramos=[];let cur=null;
-  pts.forEach((p,i)=>{if(alto(i)>0){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(i)>alto(cur.k))cur.k=i}else{cur={ini:p.t,fin:p.t,k:i};tramos.push(cur)}}});
-  const sube=k=>{ // ¿la persona del punto más alto tenía las manos por debajo de la cara en el 1,5 s anterior?
-    const tr=seguirTirador(pts.slice(Math.max(0,k-15),k+1),Math.min(k,15)).slice(0,-1);
-    if(!tr.some(f=>f.lm))return true; // se le pierde (la cámara se mueve, alguien tapa): mejor contar el tiro y que se pueda quitar
-    return tr.some(f=>f.lm&&manosArriba(f.lm)<0);
-  };
-  let picos=tramos.filter(r=>sube(r.k)).map(r=>pts[r.k].t);
+  pts.forEach((p,i)=>{if(p.poses.some(pareceTiro)){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(i)>alto(cur.k))cur.k=i}else{cur={ini:p.t,fin:p.t,k:i};tramos.push(cur)}}});
+  let picos=tramos.map(r=>pts[r.k].t);
   picos=picos.filter((t,i)=>i===0||t-picos[i-1]>=1).slice(0,20);  // dos tiros no pueden estar a menos de 1 s
   return picos.map((t,i)=>{
     let a=Math.max(0,t-ANTES),b=Math.min(dur,t+DESPUES);
@@ -361,7 +359,7 @@ async function analizarVideo(file){
     if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
     const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
     fr.forEach((f,i)=>f.img=crudo[i].img);
-    if(fr.filter(f=>f.lm).length<fr.length*.5)continue; // casi sin persona: se descarta
+    if(fr.filter(f=>f.lm).length<fr.length*.35)continue; // el tirador casi no se ve en su propio tiro: se descarta
     frames=fr;rellenarHuecos();
     tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:""});
   }
