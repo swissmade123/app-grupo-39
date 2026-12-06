@@ -46,6 +46,7 @@ h1 span{color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.small{padding:4px 9px;font-size:.82rem}
+.btn[aria-pressed="true"]{background:var(--court);border-color:var(--court);color:var(--bg)}
 button:focus-visible,input:focus-visible,select:focus-visible,label.btn:focus-within{outline:3px solid var(--accent);outline-offset:2px}
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .stage{position:relative;background:var(--stage);border-radius:8px;overflow:hidden;aspect-ratio:1/1;max-height:70vh;margin-inline:auto;max-width:100%}
@@ -113,6 +114,7 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
         <button class="btn" id="angbtn" disabled>Medir ángulo de salida</button>
       </div>
       <div class="mode" id="mode">Ejemplo sintético</div>
+      <div class="steps" id="tiros" hidden style="margin:6px 0"></div>
       <div class="stage" id="stage">
         <video id="video" playsinline muted hidden></video>
         <canvas id="cv" width="640" height="640"></canvas>
@@ -146,11 +148,9 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
         </div>
         <div id="g-dentro" hidden>
           <p class="hint" id="g-quien"></p>
-          <div class="row" style="margin-top:10px">
-            <label class="f">¿Entró el tiro?<select id="g-anota"><option value="">Elige…</option><option value="1">Sí, entró</option><option value="0">No</option><option value="?">No lo sé</option></select></label>
-            <label class="f">Guardar en<select id="g-sesion"></select></label>
-          </div>
-          <div class="acc"><button class="btn primary" id="g-btn" type="button">Guardar este tiro</button><a href="progreso.html" class="btn">Ver mi progreso</a><button class="btn small" id="g-salir" type="button">Salir</button></div>
+          <p class="hint" style="margin-top:8px">¿Entró cada tiro? El analizador no ve el balón, así que esto lo dices tú.</p>
+          <div class="row" id="g-anotas" style="margin-top:6px"></div>
+          <div class="acc"><button class="btn primary" id="g-btn" type="button">Guardar</button><a href="progreso.html" class="btn">Ver mi progreso</a><button class="btn small" id="g-salir" type="button">Salir</button></div>
         </div>
         <div class="msg" id="g-msg" role="status"></div>
       </div>
@@ -171,7 +171,7 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
         <h2>Medidas del tiro</h2>
         <p class="hint">Así llegarían a la tabla MEDICIÓN (vista lateral). El diagnóstico las compara con los RANGO.</p>
         <div class="tblwrap"><table><thead><tr><th>Variable</th><th>Valor</th><th>Fiabilidad</th></tr></thead><tbody id="meas"></tbody></table></div>
-        <div class="note warn" id="limits"><b>Lo que este analizador no ve.</b> La detección de pose encuentra articulaciones, no el balón ni los dedos. Por eso la muñeca hace de "balón", el ángulo de salida se mide a mano marcando el balón dos veces, y los errores que se ven de frente (dos manos, torsión, thumb flick, tensión de hombro, rotación de muñeca) necesitan un segundo vídeo frontal, que todavía no analiza.</div>
+        <div class="note warn" id="limits"><b>Varios tiros en un vídeo.</b> El analizador busca los momentos en que la muñeca sube por encima de la cabeza y analiza cada uno como un tiro (mira hasta 2 minutos de vídeo). Un pase por encima de la cabeza o un rebote también levantan las manos: si sale un "tiro" que no lo es, graba solo los tiros. <b>Lo que este analizador no ve.</b> La detección de pose encuentra articulaciones, no el balón ni los dedos. Por eso la muñeca hace de "balón", el ángulo de salida se mide a mano marcando el balón dos veces, y los errores que se ven de frente (dos manos, torsión, thumb flick, tensión de hombro, rotación de muñeca) necesitan un segundo vídeo frontal, que todavía no analiza.</div>
       </div>
     </div>
   </div>
@@ -253,6 +253,38 @@ const seekTo=t=>new Promise(r=>{const h=()=>{video.removeEventListener("seeked",
 
 let tsClock=0;      // MediaPipe exige marcas de tiempo siempre crecientes, también entre un vídeo y el siguiente
 let miVideo=null;   // último vídeo analizado, para poder volver a él desde el ejemplo
+// Un vídeo puede tener varios tiros. Cada uno se analiza por separado y guarda su propio
+// estado (fotogramas, momentos marcados a mano y ángulo de salida).
+let tiros=[], tiroAct=0;
+const MAX_VIDEO=120;            // segundos que se miran como mucho en la pasada rápida
+const ANTES=1.4, DESPUES=.8;    // ventana de cada tiro alrededor del punto más alto de la muñeca
+
+async function detectar(t){
+  await seekTo(Math.min(t,video.duration-.001));
+  tsClock+=Math.round(1000/FPS);const res=landmarker.detectForVideo(video,tsClock);
+  const p=res.landmarks&&res.landmarks[0];
+  return p?p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})):null;
+}
+
+// Pasada rápida (10 fotogramas por segundo): un tiro es un tramo en el que alguna muñeca
+// sube por encima de la nariz. Huecos cortos (< 0,6 s) se unen al mismo tiro. El centro de
+// cada tiro es el fotograma con la muñeca más alta. Es una regla sencilla: un pase por
+// encima de la cabeza o un rebote también levantan las manos (ver la nota de la página).
+async function buscarTiros(dur){
+  const paso=.1,pts=[],N=Math.floor(dur/paso);
+  for(let n=0;n<=N;n++){const t=n*paso;pts.push({t,lm:await detectar(t)});if(n%5===0)estado(`Buscando tiros en el vídeo… ${Math.round(t)} de ${Math.round(dur)} s`,n/N*.4)}
+  const alto=p=>p.lm?p.lm[0].y-Math.min(p.lm[15].y,p.lm[16].y):-Infinity; // > 0: muñeca por encima de la nariz
+  const tramos=[];let cur=null;
+  pts.forEach(p=>{if(alto(p)>0){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(p)>alto(cur.pico))cur.pico=p}else{cur={ini:p.t,fin:p.t,pico:p};tramos.push(cur)}}});
+  let picos=tramos.map(r=>r.pico.t);
+  picos=picos.filter((t,i)=>i===0||t-picos[i-1]>=1.5).slice(0,15);  // dos tiros no pueden estar a menos de 1,5 s
+  return picos.map((t,i)=>{
+    let a=Math.max(0,t-ANTES),b=Math.min(dur,t+DESPUES);
+    if(i>0)a=Math.max(a,(picos[i-1]+t)/2);if(i<picos.length-1)b=Math.min(b,(t+picos[i+1])/2); // sin solaparse
+    return{ini:a,fin:b,pico:t};
+  });
+}
+
 async function analizarVideo(file){
   playing=false;$("#play").textContent="Reproducir";
   source="video";manual={};angPts=[];angRes=null;$("#mode").textContent="Tu vídeo";
@@ -261,27 +293,44 @@ async function analizarVideo(file){
   video.onerror=null;
   if(miVideo&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
   W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;
-  const dur=Math.min(video.duration,10);
   try{await cargarModelo()}catch(e){estado("No se ha podido cargar el modelo de pose en este navegador. Prueba el ejemplo sintético para ver el análisis.",0);console.error(e);return}
-  frames=[];const N=Math.floor(dur*FPS);
-  for(let n=0;n<=N;n++){
-    const t=n/FPS;await seekTo(Math.min(t,video.duration-.001));
-    tsClock+=Math.round(1000/FPS);const res=landmarker.detectForVideo(video,tsClock);
-    const p=res.landmarks&&res.landmarks[0];
-    frames.push({t,lm:p?p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})):null});
-    if(n%3===0)estado(`Analizando fotograma ${n} de ${N}…`,n/N);
+  const dur=Math.min(video.duration,MAX_VIDEO);
+  let vent=await buscarTiros(dur);
+  const sinTiros=!vent.length;
+  if(sinTiros)vent=[{ini:0,fin:Math.min(dur,10),pico:0}]; // no se ve ningún tiro: se analizan los primeros 10 s como antes
+  // Pasada completa (30 fotogramas por segundo) solo dentro de cada tiro
+  const total=vent.reduce((s,v)=>s+Math.floor((v.fin-v.ini)*FPS)+1,0);let hechos=0;
+  tiros=[];
+  for(const v of vent){
+    const fr=[];
+    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){fr.push({t,lm:await detectar(t)});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
+    if(fr.filter(f=>f.lm).length<fr.length*.5)continue; // casi sin persona: se descarta
+    frames=fr;rellenarHuecos();
+    tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:""});
   }
   estado("");
-  const ok=frames.filter(f=>f.lm).length;
-  if(!ok){estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
-  if(ok<frames.length*.5){estado(`Solo se ha detectado a la persona en ${ok} de ${frames.length} fotogramas. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.`,0)}
-  rellenarHuecos();miVideo={url,frames,W,H,nombre:file.name};$("#mine").hidden=false;prepararTodo();
+  if(!tiros.length){estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
+  miVideo={url,tiros,W,H,nombre:file.name,guardado:false};$("#mine").hidden=false;
+  tiroAct=-1;verTiro(0);
+  if(sinTiros)$("#mode").textContent="Tu vídeo · no se ha visto ningún tiro claro: se analizan los primeros 10 s";
+}
+function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
+function verTiro(i){
+  sincronizarTiro();tiroAct=i;const t=tiros[i];
+  playing=false;$("#play").textContent="Reproducir";angMode=false;
+  ({frames,manual,angPts,angRes}=t);prepararTodo();mostrarFrame();pintarSelector();
+}
+function pintarSelector(){
+  const el=$("#tiros");el.hidden=source!=="video"||tiros.length<2;if(el.hidden)return;
+  const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
+  el.innerHTML=`<span class="hint">${tiros.length} tiros en el vídeo:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}">Tiro ${i+1} · ${mmss(t.pico)}</button>`).join("");
+  el.querySelectorAll("[data-tiro]").forEach(b=>b.onclick=()=>verTiro(+b.dataset.tiro));
 }
 function volverAMiVideo(){
-  if(!miVideo)return;playing=false;$("#play").textContent="Reproducir";
-  source="video";manual={};angPts=[];angRes=null;$("#mode").textContent="Tu vídeo";estado("");
-  ({frames,W,H}=miVideo);if(video.src!==miVideo.url)video.src=miVideo.url;video.hidden=false;
-  cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;prepararTodo();mostrarFrame();
+  if(!miVideo)return;
+  source="video";$("#mode").textContent="Tu vídeo";estado("");
+  ({tiros,W,H}=miVideo);if(video.src!==miVideo.url)video.src=miVideo.url;video.hidden=false;
+  cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;tiroAct=-1;verTiro(0);
 }
 function rellenarHuecos(){let last=null;frames.forEach(f=>{if(f.lm)last=f.lm;else f.lm=last});const first=frames.find(f=>f.lm);frames.forEach(f=>{if(!f.lm&&first)f.lm=first.lm})}
 
@@ -455,7 +504,7 @@ function prepararTodo(){cur=0;$("#seek").max=frames.length-1;$("#angbtn").disabl
 // ========= Controles =========
 $("#file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)analizarVideo(f).catch(err=>{console.error(err);estado(err.message==="formato"?"Este navegador no puede abrir este vídeo. Prueba a exportarlo como MP4 (H.264).":"El análisis se ha detenido por un error: "+err.message+". Vuelve a subir el vídeo.",0)})};
 $("#mine").onclick=volverAMiVideo;
-$("#demo").onclick=()=>{playing=false;$("#play").textContent="Reproducir";source="demo";manual={};angPts=[];angRes=null;video.pause();video.hidden=true;estado("");$("#mode").textContent="Ejemplo sintético";frames=sintetico();cv.width=W;cv.height=H;$("#stage").style.aspectRatio="1/1";prepararTodo()};
+$("#demo").onclick=()=>{sincronizarTiro();$("#tiros").hidden=true;playing=false;$("#play").textContent="Reproducir";source="demo";manual={};angPts=[];angRes=null;video.pause();video.hidden=true;estado("");$("#mode").textContent="Ejemplo sintético";frames=sintetico();cv.width=W;cv.height=H;$("#stage").style.aspectRatio="1/1";prepararTodo()};
 $("#seek").oninput=e=>{cur=+e.target.value;mostrarFrame()};
 $("#prev").onclick=()=>{cur=Math.max(0,cur-1);mostrarFrame()};
 $("#next").onclick=()=>{cur=Math.min(frames.length-1,cur+1);mostrarFrame()};
@@ -476,10 +525,10 @@ addEventListener("resize",()=>frames.length&&grafica());
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frames.length&&dibujar());
 
 // ========= Guardar en Progreso (Supabase) =========
-// Cada vídeo analizado es UN TIRO. Una sesión es un día de entrenamiento: el primer
-// tiro del día crea la sesión y los siguientes se pueden añadir a ella. Se guarda:
+// Un vídeo es una SESIÓN y cada tiro que se encuentra en él es un TIRO (como en el modelo E-R:
+// SESIÓN contiene TIRO). Se guarda:
 //   sesion   -> ruta_video_lateral = nombre del archivo (el vídeo NO se sube: se analiza aquí)
-//   tiro     -> anota (lo dice el usuario: la pose no ve el balón) y puntuacion_tecnica
+//   tiro     -> numero_tiro, anota (lo dice el usuario: la pose no ve el balón) y puntuacion_tecnica
 //   medicion -> cada medida que se ha podido calcular (vista lateral; sí/no como 1/0)
 //   presenta -> cada error detectado, con su gravedad y el porqué en mensaje_feedback
 // RLS (002_seguridad.sql) hace que solo se pueda escribir en las sesiones propias.
@@ -487,27 +536,33 @@ const cfg=window.SWISHMADE_CONFIG||{};
 const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
 const PUNTOS={leve:8,moderada:15,grave:25}; // misma puntuación técnica que el diagnóstico (propuesta para la demo)
 let usuario=null,perfil=null,idErr=null,guardando=false;
-const hoyLocal=()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
 
 function pintarGuardar(){
   if(!$("#guardar"))return;
   if(!sb){$("#g-fuera").hidden=true;$("#g-dentro").hidden=true;$("#g-msg").textContent="Sin conexión con la base de datos: no se puede guardar.";return}
   $("#g-fuera").hidden=!!usuario;$("#g-dentro").hidden=!usuario;
   if(!usuario)return;
-  const demo=source!=="video";
-  $("#g-btn").disabled=demo||guardando||!perfil;
+  const demo=source!=="video",hecho=miVideo?.guardado;
+  $("#g-btn").disabled=demo||guardando||!perfil||hecho;
+  $("#g-btn").textContent=hecho?"Ya guardado":tiros.length>1?`Guardar los ${tiros.length} tiros`:"Guardar el tiro";
   if(!perfil)$("#g-quien").innerHTML='Te falta el perfil. Rellénalo en <a href="progreso.html">Progreso</a> y vuelve.';
-  else $("#g-quien").textContent=demo?"El ejemplo sintético no se guarda. Sube tu vídeo para guardar el tiro.":
-    `${perfil.nombre}: se guardarán ${ultimo?ultimo.ms.filter(m=>m.v!=null).length:0} medidas y ${ultimo?ultimo.cuenta.length:0} errores de este vídeo.`;
+  else $("#g-quien").textContent=demo?"El ejemplo sintético no se guarda. Sube tu vídeo para guardar sus tiros.":
+    `${perfil.nombre}: este vídeo se guardará como una sesión con ${tiros.length} ${tiros.length===1?"tiro":"tiros"}.`;
+  const caja=$("#g-anotas");
+  if(demo||!tiros.length){caja.innerHTML="";caja.dataset.v="";return}
+  if(caja.dataset.v!==miVideo.url+tiros.length){ // solo se redibuja al cambiar de vídeo, para no perder lo elegido
+    caja.dataset.v=miVideo.url+tiros.length;
+    caja.innerHTML=tiros.map((t,i)=>`<label class="f">Tiro ${i+1}<select data-anota="${i}"><option value="">¿Entró?</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>`).join("");
+    caja.querySelectorAll("[data-anota]").forEach(sel=>{sel.value=tiros[+sel.dataset.anota].anota;sel.onchange=()=>{tiros[+sel.dataset.anota].anota=sel.value}});
+  }
 }
 
 async function alEntrar(){
   if(!usuario){perfil=null;pintarGuardar();return}
-  const [p,e,s]=await Promise.all([
+  const [p,e]=await Promise.all([
     sb.from("usuario").select("nombre,fecha_nacimiento,sexo,altura_cm,mano_dominante").eq("id_usuario",usuario.id).maybeSingle(),
-    sb.from("error").select("id_error,nombre"),
-    sb.from("sesion").select("id_sesion,fecha_hora").eq("id_usuario",usuario.id).order("fecha_hora",{ascending:false}).limit(20)]);
-  if(p.error||e.error||s.error){$("#g-msg").textContent="No se ha podido leer tu cuenta: "+(p.error||e.error||s.error).message;return}
+    sb.from("error").select("id_error,nombre")]);
+  if(p.error||e.error){$("#g-msg").textContent="No se ha podido leer tu cuenta: "+(p.error||e.error).message;return}
   perfil=p.data;idErr=Object.fromEntries(e.data.map(r=>[r.nombre,r.id_error]));
   if(perfil){ // los datos del tirador salen del perfil, así el diagnóstico usa su edad y sexo reales
     const nac=new Date(perfil.fecha_nacimiento),hoy=new Date();
@@ -517,44 +572,46 @@ async function alEntrar(){
     if(perfil.mano_dominante)$("#mano").value=perfil.mano_dominante;
     if(frames.length)recalcular();
   }
-  const fecha=r=>{const d=new Date(r.fecha_hora),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
-  const deHoy=s.data.filter(r=>fecha(r)===hoyLocal());
-  $("#g-sesion").innerHTML=deHoy.map(r=>`<option value="${r.id_sesion}">Sesión de hoy (${new Date(r.fecha_hora).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})})</option>`).join("")+`<option value="nueva">Una sesión nueva</option>`;
   pintarGuardar();
 }
 
-async function guardarTiro(){
-  const anota=$("#g-anota").value;
-  if(!anota){$("#g-msg").textContent="Dinos si el tiro entró: el analizador no ve el balón.";$("#g-anota").focus();return}
-  if(!ultimo||source!=="video")return;
+// Medidas y errores de cada tiro: se recalcula uno a uno con los datos del tirador
+// y los momentos que el usuario haya corregido, y se vuelve al tiro que se estaba viendo.
+function diagnosticoDeTodos(){
+  sincronizarTiro();const ver=tiroAct,res=[];
+  tiros.forEach((t,i)=>{tiroAct=i;({frames,manual,angPts,angRes}=t);series();eventos();pintarErrores(medidas());res.push(ultimo)});
+  tiroAct=-1;verTiro(ver);
+  return res;
+}
+
+async function guardarTiros(){
+  if(source!=="video"||!tiros.length||miVideo.guardado)return;
+  const falta=tiros.findIndex(t=>!t.anota);
+  if(falta>=0){$("#g-msg").textContent=`Falta decir si entró el tiro ${falta+1}.`;$(`[data-anota="${falta}"]`).focus();return}
   guardando=true;pintarGuardar();$("#g-msg").textContent="Guardando…";
-  let nuevaSesion=null,idTiro=null;
+  let idSesion=null;
   try{
-    let idSesion=$("#g-sesion").value,numero=1;
-    if(idSesion==="nueva"){
-      const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:miVideo?.nombre||"video",estado_analisis:"completado"}).select("id_sesion").single();
-      if(s.error)throw s.error;idSesion=nuevaSesion=s.data.id_sesion;
-    }else{
-      idSesion=+idSesion;
-      const u=await sb.from("tiro").select("numero_tiro").eq("id_sesion",idSesion).order("numero_tiro",{ascending:false}).limit(1);
-      if(u.error)throw u.error;numero=(u.data[0]?.numero_tiro||0)+1;
-    }
-    const puntuacion=Math.max(0,100-ultimo.cuenta.reduce((s,c)=>s+PUNTOS[c.grav],0));
-    const t=await sb.from("tiro").insert({id_sesion:idSesion,numero_tiro:numero,anota:anota==="?"?null:anota==="1",puntuacion_tecnica:puntuacion}).select("id_tiro").single();
+    const diag=diagnosticoDeTodos();
+    const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:miVideo.nombre||"video",estado_analisis:"completado"}).select("id_sesion").single();
+    if(s.error)throw s.error;idSesion=s.data.id_sesion;
+    const filas=tiros.map((t,i)=>({id_sesion:idSesion,numero_tiro:i+1,anota:t.anota==="?"?null:t.anota==="1",
+      puntuacion_tecnica:Math.max(0,100-diag[i].cuenta.reduce((s,c)=>s+PUNTOS[c.grav],0))}));
+    const t=await sb.from("tiro").insert(filas).select("id_tiro,numero_tiro");
     if(t.error)throw t.error;
-    idTiro=t.data.id_tiro;
-    const med=ultimo.ms.filter(m=>m.v!=null).map(m=>({id_tiro:idTiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:"lateral"}));
+    const idDe=Object.fromEntries(t.data.map(r=>[r.numero_tiro,r.id_tiro]));
+    const med=[],pres=[];
+    diag.forEach((d,i)=>{const id_tiro=idDe[i+1];
+      d.ms.filter(m=>m.v!=null).forEach(m=>med.push({id_tiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:"lateral"}));
+      d.cuenta.filter(c=>idErr[c.nombre]).forEach(c=>pres.push({id_tiro,id_error:idErr[c.nombre],gravedad:c.grav,mensaje_feedback:c.msg}))});
     if(med.length){const r=await sb.from("medicion").insert(med);if(r.error)throw r.error}
-    const pres=ultimo.cuenta.filter(c=>idErr[c.nombre]).map(c=>({id_tiro:idTiro,id_error:idErr[c.nombre],gravedad:c.grav,mensaje_feedback:c.msg}));
     if(pres.length){const r=await sb.from("presenta").insert(pres);if(r.error)throw r.error}
-    $("#g-msg").innerHTML=`Tiro nº ${numero} guardado: puntuación ${puntuacion}, ${med.length} medidas y ${pres.length} errores. <a href="progreso.html">Ver mi progreso</a>`;
-    $("#g-anota").value="";await alEntrar();
-    if(nuevaSesion)$("#g-sesion").value=String(nuevaSesion); // el siguiente vídeo va, por defecto, a la misma sesión
+    miVideo.guardado=true;
+    const media=Math.round(filas.reduce((a,f)=>a+f.puntuacion_tecnica,0)/filas.length);
+    $("#g-msg").innerHTML=`Sesión guardada: ${filas.length} ${filas.length===1?"tiro":"tiros"}, puntuación media ${media}, ${pres.length} errores. <a href="progreso.html">Ver mi progreso</a>`;
   }catch(err){
-    // Desde el navegador no hay transacciones: si falla a medias, se borra lo creado
-    // (la sesión nueva, o el tiro si la sesión ya existía) y la cascada limpia el resto.
-    if(nuevaSesion)await sb.from("sesion").delete().eq("id_sesion",nuevaSesion);
-    else if(idTiro)await sb.from("tiro").delete().eq("id_tiro",idTiro);
+    // Desde el navegador no hay transacciones: si falla a medias, se borra la sesión
+    // y la cascada (ON DELETE CASCADE) borra sus tiros, mediciones y errores.
+    if(idSesion)await sb.from("sesion").delete().eq("id_sesion",idSesion);
     $("#g-msg").textContent="No se ha podido guardar: "+(err.message||err)+".";
   }finally{guardando=false;pintarGuardar()}
 }
@@ -566,7 +623,7 @@ if(sb){
     const {error}=await sb.auth.signInWithPassword({email:$("#g-email").value.trim(),password:$("#g-pass").value});
     $("#g-msg").textContent=error?(error.message==="Invalid login credentials"?"Correo o contraseña incorrectos.":error.message==="Email not confirmed"?"Todavía no has confirmado el correo.":error.message):""};
   $("#g-salir").onclick=()=>sb.auth.signOut();
-  $("#g-btn").onclick=guardarTiro;
+  $("#g-btn").onclick=guardarTiros;
 }
 
 // Arranque con el ejemplo sintético para que se vea el análisis completo
