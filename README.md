@@ -23,6 +23,7 @@ public/                    Lo que se publica en la web (y nada más)
   prototipo/
     analizador.html        Analizador de vídeo (MediaPipe Pose, vista lateral)
     diagnostico.html       Diagnóstico: aplica el catálogo de errores y recomienda ejercicios
+    catalogo.js            Lee el catálogo de errores, rangos y ejercicios de Supabase (lo usan diagnóstico y analizador)
     progreso.html          Progreso del tirador: cuentas (Supabase Auth) y datos en sesion/tiro/medicion/presenta/practica
     mp/                    Modelo y librería de MediaPipe servidos desde aquí
 supabase/migraciones/

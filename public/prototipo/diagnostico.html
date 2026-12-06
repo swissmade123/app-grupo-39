@@ -133,6 +133,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:now
   <section id="v-catalogo" hidden>
     <div class="panel prose" style="max-width:none;margin-top:16px">
       <h2>Las tablas del modelo, con datos</h2>
+      <p class="hint" id="cat-origen">Cargando el catálogo de la base de datos…</p>
       <p class="hint">Son las tablas que salen del E-R (con la propuesta A ya aplicada: cada RANGO apunta a su VARIABLE). El diagnóstico lee solo de aquí, así que cambiar un umbral es cambiar un dato, no el código. Clave primaria en <span class="pk">rojo</span>, clave foránea en <span class="fk">cursiva</span>.</p>
       <div id="tablas"></div>
     </div>
@@ -143,8 +144,14 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:now
   </section>
 </div>
 
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="catalogo.js"></script>
 <script>
 // ===== Datos: las tablas del modelo E-R (catálogo de ref) =====
+// Al abrir la página se leen de Supabase (catalogo.js) y sustituyen a ERROR, RANGO, EJERCICIO
+// y SE_CORRIGE_CON. Lo que hay escrito aquí es la copia de respaldo para cuando no hay conexión.
+// VARIABLE se queda en la página porque lleva datos de pantalla (etiqueta, paso de gravedad, límites del campo).
 const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
 // variable: id_variable, nombre, unidad (+ datos de interfaz: etiqueta, tipo, paso para la gravedad, rango del input)
 const VARIABLE=[
@@ -313,7 +320,7 @@ function pintarResultado({edad,sexo,corregir,tolerados,noEval,puntos}){
     corregir.forEach(c=>{
       h+=`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${c.e.nombre}<span class="pill ${c.grav}">${c.grav}</span><span class="tag">${c.e.fase}</span></h4>
       <ul>${c.malas.map(x=>{const v=V(x.r.id_variable);return`<li>${v.et}: <b>${fmt(x.valor,v.unidad)}</b>. Lo correcto es ${zona(x.r)}.${x.r.prop?'<span class="flag">umbral a validar</span>':""}</li>`}).join("")}</ul>
-      ${c.ej.length?c.ej.map(j=>`<div class="ex"><b>${j.nombre}.</b> ${j.descripcion} <span class="tag">Material: ${j.material.toLowerCase()}</span></div>`).join(""):`<div class="ex">Sin ejercicio asignado todavía: pendiente de que ref lo defina.</div>`}</div></div>`;
+      ${c.ej.length?c.ej.map(j=>`<div class="ex"><b>${j.nombre}.</b> ${j.descripcion} ${j.material?`<span class="tag">Material: ${j.material.toLowerCase()}</span>`:""}</div>`).join(""):`<div class="ex">Sin ejercicio asignado todavía: pendiente de que ref lo defina.</div>`}</div></div>`;
     });
   }else{
     h+=`<div class="empty">Ningún error a corregir para este grupo con estas medidas.</div>`;
@@ -376,5 +383,17 @@ document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{vista(b.d
 addEventListener("hashchange",()=>vista(location.hash.slice(1)||"diagnostico"));
 pintarCatalogo();
 cargar(PRESETS[0],$("#preset0"));
+// Catálogo de Supabase: si se lee bien, sustituye a la copia y se repinta todo
+(async()=>{
+  const c=window.cargarCatalogo&&await window.cargarCatalogo();
+  if(!c){$("#cat-origen").textContent="Sin conexión con la base de datos: se muestra la copia del catálogo que lleva la página.";return}
+  const prop=new Set(RANGO.filter(r=>r.prop).map(r=>r.id_error+"-"+r.id_variable)); // umbrales míos, pendientes de validar
+  ERROR.splice(0,ERROR.length,...c.error.map(e=>({id:e.id_error,nombre:e.nombre,descripcion:e.descripcion,fase:e.fase_tiro,segmento:e.segmento_corporal,vista:e.vista_necesaria,pase:e.requiere_pase,combina:e.combinacion})));
+  RANGO.splice(0,RANGO.length,...c.rango.filter(r=>V(r.id_variable)).map(r=>({id:r.id_rango,id_error:r.id_error,id_variable:r.id_variable,sexo:r.sexo,edad_min:r.edad_minima??0,edad_max:r.edad_maxima,vmin:r.valor_minimo,vmax:r.valor_maximo,prop:prop.has(r.id_error+"-"+r.id_variable)})));
+  EJERCICIO.splice(0,EJERCICIO.length,...c.ejercicio.map(j=>({id:j.id_ejercicio,nombre:j.nombre,descripcion:j.descripcion||"",material:j.material_necesario,dif:j.nivel_dificultad})));
+  SE_CORRIGE_CON.splice(0,SE_CORRIGE_CON.length,...c.se_corrige_con.map(x=>({id_error:x.id_error,id_ejercicio:x.id_ejercicio,prioridad:x.prioridad})));
+  $("#cat-origen").textContent="Datos leídos ahora de la base de datos (Supabase).";
+  pintarCatalogo();pintarMedidas();diagnosticar();
+})();
 const h=location.hash.slice(1);if(["catalogo","como-decide"].includes(h))vista(h);
 </script>

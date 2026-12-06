@@ -183,6 +183,7 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
 
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="catalogo.js"></script>
 <script>
 // ========= Estado =========
 const FPS=30;
@@ -527,9 +528,15 @@ function pintarMedidas(){
     return`<tr><td>${m.n}<small>${m.how} Sirve para: ${m.e}.</small></td><td class="v">${val}</td><td><span class="chip ${chip[m.c][0]}">${chip[m.c][1]}</span></td></tr>`}).join("");
   pintarErrores(ms);
 }
-// ========= Errores detectados: mismo catálogo y reglas que "Diagnóstico del tiro" (solo errores de vista lateral) =========
+// ========= Errores detectados: mismas reglas que "Diagnóstico del tiro" (solo errores de vista lateral) =========
+// El catálogo (errores, rangos y ejercicios) se lee de Supabase al abrir la página (catalogo.js).
+// CAT de abajo es solo la copia de respaldo para cuando no hay conexión; si cambia un rango,
+// se cambia en Supabase con una migración nueva y aquí no hace falta tocar nada.
+// PASO (cuánto hay que salirse de la zona para subir de gravedad) aún no está en la base de datos.
 const PASO={1:5,2:10,8:.1,9:4,12:.05,16:.05};
-const CAT=[ // error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
+const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
+let catOrigen="copia"; // "supabase" cuando se ha leído de la base de datos
+const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
  {n:"Tiro desde cadera",fase:0,comb:"todas",r:[[1,null,6,null,0,null],[2,null,6,null,null,150]],ej:["Tiro sentado en silla","Sentado en una silla, mantén el balón en el bolsillo alto y tira solo con la extensión, sin coger impulso desde abajo."]},
  {n:"Tiro de brazos",fase:1,comb:"todas",r:[[2,null,6,null,null,150]],ej:["Sentadilla a tiro","En el calentamiento, sentadilla profunda (90°) antes de cada lanzamiento, para crear el hábito de cadena cinética."]},
  {n:"Catapulta",fase:2,comb:"todas",r:[[14,null,6,null,0,0]],ej:["Wall shooting","De espaldas a una pared, haz el gesto de tiro. Si el balón toca la pared al armar, el set point está demasiado atrás."]},
@@ -540,6 +547,22 @@ const CAT=[ // error, fase, combinación, rangos [variable, sexo, edad mín, eda
  {n:"Suelta baja",fase:3,comb:"todas",r:[[16,"masculino",17,null,1.2,null]],ej:null},
  {n:"Preparación lenta",fase:0,comb:"todas",r:[[11,null,12,null,0,0]],ej:["Drop de pies a pase rápido","Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión."]},
 ];
+// Convierte las tablas de Supabase al formato de CAT (solo errores que se ven en el vídeo lateral)
+function catalogoDeSupabase(c){
+  const ej=Object.fromEntries(c.ejercicio.map(j=>[j.id_ejercicio,j]));
+  return c.error.filter(e=>e.vista_necesaria==="lateral").map(e=>{
+    const prim=c.se_corrige_con.filter(s=>s.id_error===e.id_error).sort((a,b)=>a.prioridad-b.prioridad)[0];
+    const j=prim&&ej[prim.id_ejercicio];
+    return{id:e.id_error,n:e.nombre,fase:Math.max(0,FASES.indexOf(e.fase_tiro)),comb:e.combinacion,
+      r:c.rango.filter(r=>r.id_error===e.id_error).map(r=>[r.id_variable,r.sexo,r.edad_minima??0,r.edad_maxima,r.valor_minimo,r.valor_maximo]),
+      ej:j?[j.nombre,j.descripcion||""]:null}}).filter(e=>e.r.length);
+}
+(async()=>{
+  const c=window.cargarCatalogo&&await window.cargarCatalogo();
+  if(!c)return;
+  CAT.splice(0,CAT.length,...catalogoDeSupabase(c));catOrigen="supabase";
+  if(frames.length)pintarMedidas();
+})();
 const NIV={leve:1,moderada:2,grave:3};
 let ultimo=null; // último análisis (medidas y errores), lo que se guarda en Progreso
 function pintarErrores(ms){
@@ -564,7 +587,7 @@ function pintarErrores(ms){
   // Lo que se guardará: cada error con su gravedad y el porqué (va a presenta.mensaje_feedback)
   ultimo={ms,cuenta:cuenta.map(c=>({nombre:c.e.n,grav:c.grav,msg:c.malos.map(x=>{const m=val[x.r[0]];return`${m.n}: ${txt(m)}. Lo correcto es ${zona(x.r,m)}.`}).join(" ")}))};
   pintarGuardar();
-  let h=`<div class="head"><span class="count">${cuenta.length}</span><div><h2 style="margin:0">Errores detectados</h2><p class="hint">${edad} años, ${sexo}. Solo los que se ven en el vídeo lateral.</p></div></div>`;
+  let h=`<div class="head"><span class="count">${cuenta.length}</span><div><h2 style="margin:0">Errores detectados</h2><p class="hint">${edad} años, ${sexo}. Solo los que se ven en el vídeo lateral.</p><p class="hint cat-origen">${catOrigen==="supabase"?"Catálogo leído de la base de datos.":"Sin conexión: se usa la copia del catálogo que lleva la página."}</p></div></div>`;
   h+=cuenta.length?cuenta.map((c,i)=>`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${i===0?"1º · ":""}${c.e.n}<span class="pill ${c.grav}">${c.grav}</span></h4>
     ${c.malos.map(x=>{const m=val[x.r[0]];return`<p>${m.n}: <b>${txt(m)}</b>. Lo correcto es ${zona(x.r,m)}.</p>`}).join("")}
     <div class="ex">${c.e.ej?`<b>${c.e.ej[0]}.</b> ${c.e.ej[1]}`:"Sin ejercicio asignado todavía (pendiente de ref)."}</div></div></div>`).join("")
@@ -611,7 +634,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frame
 //   presenta -> cada error detectado, con su gravedad y el porqué en mensaje_feedback
 // RLS (002_seguridad.sql) hace que solo se pueda escribir en las sesiones propias.
 const cfg=window.SWISHMADE_CONFIG||{};
-const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
+const sb=window.swishmadeCliente||(window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.swishmadeCliente=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null);
 const PUNTOS={leve:8,moderada:15,grave:25}; // misma puntuación técnica que el diagnóstico (propuesta para la demo)
 let usuario=null,perfil=null,idErr=null,guardando=false;
 
