@@ -51,7 +51,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,label.btn:focus-wi
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .stage{position:relative;background:var(--stage);border-radius:8px;overflow:hidden;aspect-ratio:1/1;max-height:70vh;margin-inline:auto;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.status{position:absolute;left:10px;top:10px;right:10px;font-size:.82rem;color:#e7ecf2;background:rgba(10,15,22,.72);padding:6px 10px;border-radius:6px}
+.status{pointer-events:none;position:absolute;left:10px;top:10px;right:10px;font-size:.82rem;color:#e7ecf2;background:rgba(10,15,22,.72);padding:6px 10px;border-radius:6px}
 .bar{height:4px;background:var(--stage-line);border-radius:2px;margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent)}
 .transport{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
@@ -97,6 +97,9 @@ td small{display:block;color:var(--muted);font-size:.78rem}
 input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
 .guardar .msg{font-size:.88rem;color:var(--muted);margin-top:8px;min-height:1.2em}
 .guardar .acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.status.abajo{top:auto;bottom:10px}
+#tiros .fila{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+#tiros select{width:auto;padding:3px 6px}
 </style>
 
 <div class="wrap">
@@ -244,11 +247,11 @@ async function cargarModelo(){
   const {PoseLandmarker}=await import(base+"vision_bundle.mjs");
   const fileset={wasmLoaderPath:base+"vision_wasm_internal.js",wasmBinaryPath:base+"vision_wasm_internal.wasm"};
   const buf=new Uint8Array(await (await fetch(base+"pose_landmarker_lite.wasm")/* el modelo .task, renombrado para poder publicarlo */).arrayBuffer());
-  landmarker=await PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetBuffer:buf,delegate:"CPU"},runningMode:"VIDEO",numPoses:1});
+  landmarker=await PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetBuffer:buf,delegate:"CPU"},runningMode:"VIDEO",numPoses:3}); // hasta 3 personas: luego se sigue solo al tirador
   return landmarker;
 }
 window.cargarModelo=cargarModelo;
-function estado(txt,p){$("#status").hidden=!txt;$("#stxt").textContent=txt||"";$("#sbar").style.width=((p||0)*100)+"%"}
+function estado(txt,p){$("#status").classList.toggle("abajo",angMode);$("#status").hidden=!txt;$("#stxt").textContent=txt||"";$("#sbar").style.width=((p||0)*100)+"%"}
 const seekTo=t=>new Promise(r=>{const h=()=>{video.removeEventListener("seeked",h);r()};video.addEventListener("seeked",h);video.currentTime=t});
 
 let tsClock=0;      // MediaPipe exige marcas de tiempo siempre crecientes, también entre un vídeo y el siguiente
@@ -259,24 +262,50 @@ let tiros=[], tiroAct=0;
 const MAX_VIDEO=120;            // segundos que se miran como mucho en la pasada rápida
 const ANTES=1.4, DESPUES=.8;    // ventana de cada tiro alrededor del punto más alto de la muñeca
 
+// Devuelve todas las personas del fotograma (hasta 3), cada una como lista de 33 puntos en píxeles.
 async function detectar(t){
   await seekTo(Math.min(t,video.duration-.001));
   tsClock+=Math.round(1000/FPS);const res=landmarker.detectForVideo(video,tsClock);
-  const p=res.landmarks&&res.landmarks[0];
-  return p?p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})):null;
+  return (res.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
+}
+
+// ---- Seguir al tirador cuando hay más gente en el vídeo ----
+// El tirador es, en el punto más alto del tiro, la persona con la muñeca más por encima de
+// la nariz. Desde ahí, hacia delante y hacia atrás, en cada fotograma se elige la persona
+// cuya cadera está más cerca de la del fotograma anterior (en vídeo, el cuerpo no salta).
+// Si nadie está cerca (el tirador sale de plano o lo tapan), ese fotograma queda vacío.
+const manosArriba=lm=>lm[0].y-Math.min(lm[15].y,lm[16].y);            // > 0: muñeca por encima de la nariz
+const cadera=lm=>({x:(lm[23].x+lm[24].x)/2,y:(lm[23].y+lm[24].y)/2});
+function masCercana(poses,ref){
+  let mejor=null,dm=Infinity;const c0=cadera(ref);
+  poses.forEach(lm=>{const c=cadera(lm),d=Math.hypot(c.x-c0.x,c.y-c0.y);if(d<dm){dm=d;mejor=lm}});
+  return dm<=.12*Math.max(W,H)?mejor:null;
+}
+function seguirTirador(lista,k){ // lista: [{t,poses}], k: índice del punto más alto
+  const ini=lista[k].poses.slice().sort((a,b)=>manosArriba(b)-manosArriba(a))[0]||null;
+  const out=lista.map(f=>({t:f.t,lm:null}));if(!ini)return out;
+  out[k].lm=ini;
+  for(const paso of[1,-1]){let ref=ini;for(let i=k+paso;i>=0&&i<lista.length;i+=paso){const lm=masCercana(lista[i].poses,ref);out[i].lm=lm;if(lm)ref=lm}}
+  return out;
 }
 
 // Pasada rápida (10 fotogramas por segundo): un tiro es un tramo en el que alguna muñeca
 // sube por encima de la nariz. Huecos cortos (< 0,6 s) se unen al mismo tiro. El centro de
-// cada tiro es el fotograma con la muñeca más alta. Es una regla sencilla: un pase por
-// encima de la cabeza o un rebote también levantan las manos (ver la nota de la página).
+// cada tiro es el fotograma con la muñeca más alta. Para no confundir un tiro con unos brazos
+// que ya estaban arriba (celebrar, defender, el balón entrando), se exige que esa persona
+// tuviera las dos muñecas por debajo de los hombros en el segundo anterior: el tiro SUBE.
+// Aun así puede colarse algo (un pase por encima de la cabeza): por eso se puede quitar un tiro.
 async function buscarTiros(dur){
   const paso=.1,pts=[],N=Math.floor(dur/paso);
-  for(let n=0;n<=N;n++){const t=n*paso;pts.push({t,lm:await detectar(t)});if(n%5===0)estado(`Buscando tiros en el vídeo… ${Math.round(t)} de ${Math.round(dur)} s`,n/N*.4)}
-  const alto=p=>p.lm?p.lm[0].y-Math.min(p.lm[15].y,p.lm[16].y):-Infinity; // > 0: muñeca por encima de la nariz
+  for(let n=0;n<=N;n++){const t=n*paso;pts.push({t,poses:await detectar(t)});if(n%5===0)estado(`Buscando tiros en el vídeo… ${Math.round(t)} de ${Math.round(dur)} s`,n/N*.4)}
+  const alto=i=>Math.max(-Infinity,...pts[i].poses.map(manosArriba));
   const tramos=[];let cur=null;
-  pts.forEach(p=>{if(alto(p)>0){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(p)>alto(cur.pico))cur.pico=p}else{cur={ini:p.t,fin:p.t,pico:p};tramos.push(cur)}}});
-  let picos=tramos.map(r=>r.pico.t);
+  pts.forEach((p,i)=>{if(alto(i)>0){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(i)>alto(cur.k))cur.k=i}else{cur={ini:p.t,fin:p.t,k:i};tramos.push(cur)}}});
+  const sube=k=>{ // ¿la persona del punto más alto tenía las manos abajo en el segundo anterior?
+    const tr=seguirTirador(pts.slice(Math.max(0,k-12),k+1),Math.min(k,12));
+    return tr.some(f=>f.lm&&Math.max(f.lm[15].y,f.lm[16].y)>Math.max(f.lm[11].y,f.lm[12].y)&&Math.min(f.lm[15].y,f.lm[16].y)>Math.min(f.lm[11].y,f.lm[12].y));
+  };
+  let picos=tramos.filter(r=>sube(r.k)).map(r=>pts[r.k].t);
   picos=picos.filter((t,i)=>i===0||t-picos[i-1]>=1.5).slice(0,15);  // dos tiros no pueden estar a menos de 1,5 s
   return picos.map((t,i)=>{
     let a=Math.max(0,t-ANTES),b=Math.min(dur,t+DESPUES);
@@ -302,8 +331,11 @@ async function analizarVideo(file){
   const total=vent.reduce((s,v)=>s+Math.floor((v.fin-v.ini)*FPS)+1,0);let hechos=0;
   tiros=[];
   for(const v of vent){
-    const fr=[];
-    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){fr.push({t,lm:await detectar(t)});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
+    const crudo=[];
+    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){crudo.push({t,poses:await detectar(t)});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
+    let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
+    if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
+    const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
     if(fr.filter(f=>f.lm).length<fr.length*.5)continue; // casi sin persona: se descarta
     frames=fr;rellenarHuecos();
     tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:""});
@@ -321,10 +353,31 @@ function verTiro(i){
   ({frames,manual,angPts,angRes}=t);prepararTodo();mostrarFrame();pintarSelector();
 }
 function pintarSelector(){
-  const el=$("#tiros");el.hidden=source!=="video"||tiros.length<2;if(el.hidden)return;
-  const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
-  el.innerHTML=`<span class="hint">${tiros.length} tiros en el vídeo:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}">Tiro ${i+1} · ${mmss(t.pico)}</button>`).join("");
+  const el=$("#tiros");el.hidden=source!=="video"||!tiros.length;if(el.hidden)return;
+  const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`,t=tiros[tiroAct];
+  el.innerHTML=(tiros.length>1?`<span class="hint">${tiros.length} tiros en el vídeo:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}">Tiro ${i+1} · ${mmss(t.pico)}</button>`).join(""):"")+
+    `<span class="fila"><button class="btn small" id="final" type="button">▶ Ver cómo acaba</button>
+     <label class="hint">¿Entró? <select id="anota-act"><option value="">Elige…</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>
+     ${tiros.length>1?'<button class="btn small" id="quitar" type="button">Quitar este tiro</button>':""}</span>`;
   el.querySelectorAll("[data-tiro]").forEach(b=>b.onclick=()=>verTiro(+b.dataset.tiro));
+  $("#final").onclick=verFinal;
+  $("#anota-act").value=t.anota;$("#anota-act").onchange=e=>{t.anota=e.target.value;const sel=$(`[data-anota="${tiroAct}"]`);if(sel)sel.value=t.anota};
+  if($("#quitar"))$("#quitar").onclick=quitarTiro;
+}
+// Reproduce el vídeo real desde el inicio del tiro hasta 3 s después del punto más alto,
+// para ver si entra. Esos últimos segundos no se analizan: solo se ven.
+function verFinal(){
+  if(source!=="video")return;const t=tiros[tiroAct],fin=Math.min(video.duration,t.pico+3),btn=$("#final");
+  playing=false;$("#play").textContent="Reproducir";ctx.clearRect(0,0,W,H);btn.disabled=true;
+  const acabar=()=>{video.removeEventListener("timeupdate",mira);video.removeEventListener("ended",acabar);video.pause();btn.disabled=false;mostrarFrame()};
+  const mira=()=>{if(video.currentTime>=fin)acabar()};
+  seekTo(t.ini).then(()=>video.play()).then(()=>{video.addEventListener("timeupdate",mira);video.addEventListener("ended",acabar)}).catch(acabar);
+}
+// Quitar un "tiro" que no lo es (por ejemplo, alguien con los brazos arriba). No se guarda.
+function quitarTiro(){
+  if(tiros.length<2)return;
+  tiros.splice(tiroAct,1);$("#g-anotas").dataset.v="";
+  tiroAct=-1;verTiro(0);pintarGuardar();
 }
 function volverAMiVideo(){
   if(!miVideo)return;
@@ -553,7 +606,7 @@ function pintarGuardar(){
   if(caja.dataset.v!==miVideo.url+tiros.length){ // solo se redibuja al cambiar de vídeo, para no perder lo elegido
     caja.dataset.v=miVideo.url+tiros.length;
     caja.innerHTML=tiros.map((t,i)=>`<label class="f">Tiro ${i+1}<select data-anota="${i}"><option value="">¿Entró?</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>`).join("");
-    caja.querySelectorAll("[data-anota]").forEach(sel=>{sel.value=tiros[+sel.dataset.anota].anota;sel.onchange=()=>{tiros[+sel.dataset.anota].anota=sel.value}});
+    caja.querySelectorAll("[data-anota]").forEach(sel=>{sel.value=tiros[+sel.dataset.anota].anota;sel.onchange=()=>{tiros[+sel.dataset.anota].anota=sel.value;if(+sel.dataset.anota===tiroAct&&$("#anota-act"))$("#anota-act").value=sel.value}});
   }
 }
 
