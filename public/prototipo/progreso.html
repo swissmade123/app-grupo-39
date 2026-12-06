@@ -268,6 +268,8 @@ const cfg=window.SWISHMADE_CONFIG||{};
 // Si llegas desde el enlace del correo de confirmación, la dirección trae el token
 // (#access_token=...). supabase-js lo lee y lo borra al crearse, así que se mira antes.
 const vieneDelCorreo=/access_token=/.test(location.hash);
+// Si el enlace ya se usó o caducó, Supabase vuelve con #error_code=otp_expired.
+const errorDelCorreo=new URLSearchParams(location.hash.slice(1)).get("error_code");
 const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
 
 // ===== Gráfica de línea (SVG a mano, una sola serie y un solo eje) =====
@@ -448,6 +450,9 @@ $("#a-crear").onclick=async()=>{
   const {data,error}=await sb.auth.signUp({email:$("#a-email").value.trim(),password:$("#a-pass").value,
     options:{emailRedirectTo:location.origin+location.pathname}}); // el enlace del correo vuelve a esta página
   if(error){$("#a-msg").textContent=traducir(error);return}
+  // Con la confirmación por correo activada, Supabase no dice que el correo ya existe
+  // (para no revelar quién tiene cuenta): devuelve un usuario sin "identities".
+  if(data.user&&!data.session&&data.user.identities?.length===0){$("#a-msg").textContent="Ya hay una cuenta con ese correo. Escribe tu contraseña y pulsa Entrar.";return}
   $("#a-msg").textContent=data.session?"":"Te hemos enviado un correo. Pulsa el enlace para confirmar la cuenta y vuelve aquí.";
 };
 $("#f-perfil").onsubmit=async e=>{e.preventDefault();$("#u-msg").textContent="Guardando…";
@@ -515,4 +520,10 @@ $("#f-pra").onsubmit=async e=>{e.preventDefault();$("#p-msg").textContent="Guard
 
 // ===== Arranque =====
 setModo("ejemplo");
+if(errorDelCorreo){ // se ha abierto un enlace del correo que ya no vale
+  history.replaceState(null,"",location.pathname);setModo("mio");
+  $("#a-msg").textContent=errorDelCorreo==="otp_expired"
+    ?"Ese enlace del correo ya se usó o ha caducado. Si ya lo habías pulsado, tu cuenta está confirmada: entra con tu correo y contraseña."
+    :"El enlace del correo no ha funcionado ("+errorDelCorreo+"). Prueba a entrar con tu correo y contraseña.";
+}
 </script>

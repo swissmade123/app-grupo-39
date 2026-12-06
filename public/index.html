@@ -46,6 +46,12 @@
   <footer>Prototipo de un proyecto de estudiantes. Los umbrales de los errores deben validarlos un entrenador.</footer>
 </main>
 
+<script>
+// Si Supabase manda aquí el enlace del correo de confirmación (pasa cuando la
+// página de Progreso no está en "Redirect URLs"), se reenvía a Progreso con el
+// token, antes de que nada lo lea. Así la persona acaba dentro de su cuenta.
+if (/(access_token|error_code)=/.test(location.hash)) location.replace("prototipo/progreso.html" + location.hash);
+</script>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
