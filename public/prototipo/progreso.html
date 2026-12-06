@@ -175,24 +175,12 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
   </div>
 
   <div class="two" id="forms" hidden>
-    <form class="panel" id="f-ses">
+    <div class="panel" id="p-ses">
       <h2>Añadir sesión</h2>
-      <p class="hint">En la app real esto lo rellenaría el analizador de vídeo. Aquí se copian sus resultados a mano: las medidas y los errores se guardan en el tiro nº 1 (el tiro analizado).</p>
-      <div class="row">
-        <label class="f">Fecha<input type="date" id="s-fecha" required></label>
-        <label class="f">Tiros<input type="number" id="s-tiros" min="1" max="200" value="20" required></label>
-        <label class="f">Anotados<input type="number" id="s-anot" min="0" max="200" value="8" required></label>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <label class="f">Rodilla mínima (°)<input type="number" id="s-rod" min="60" max="180" step="1"></label>
-        <label class="f">Ángulo de salida (°)<input type="number" id="s-sal" min="20" max="75" step="1"></label>
-        <label class="f">Suelta antes del ápice (s)<input type="number" id="s-api" min="-0.5" max="0.5" step="0.01"></label>
-      </div>
-      <p class="hint" style="margin-top:10px">Errores detectados y su gravedad:</p>
-      <div class="errs" id="s-errs"></div>
-      <button class="btn" type="submit">Guardar sesión</button>
-      <div class="msg" id="s-msg"></div>
-    </form>
+      <p class="hint">Las sesiones ya no se apuntan a mano: salen del vídeo. Sube un vídeo lateral de tu tiro en el Analizador y pulsa <b>Guardar este tiro</b>. Las medidas, los errores y la puntuación llegan aquí solos.</p>
+      <p style="margin-top:12px"><a class="btn" href="analizador.html">Analizar un tiro en vídeo →</a></p>
+      <p class="hint" style="margin-top:12px">Cada vídeo es un tiro. Los tiros del mismo día pueden ir a la misma sesión, y así se calcula el acierto de la sesión.</p>
+    </div>
     <form class="panel" id="f-pra">
       <h2>Añadir práctica</h2>
       <p class="hint">Un ejercicio del catálogo hecho un día concreto.</p>
@@ -228,9 +216,9 @@ const VARS=[ // medida guardada en la sesión, con su zona correcta (RANGO). bd 
  {k:"salida",bd:"angulo_salida_balon",n:"Ángulo de salida del balón",u:"°",min:30,max:60,ticks:[30,40,50,60],zona:[42,null],txt:"42° o más"},
  {k:"apice",bd:"suelta_antes_apice",n:"Suelta antes del ápice del salto",u:" s",min:-.1,max:.15,ticks:[-.1,-.05,0,.05,.1,.15],zona:[.05,null],txt:"0,05 s o más (umbral a validar)",d:2},
 ];
-const PUNTOS={leve:8,moderada:15,grave:25}, NIV={leve:1,moderada:2,grave:3};
-// Las sesiones apuntadas a mano no tienen vídeo, pero sesion.ruta_video_lateral es obligatoria
-// en 001_tablas.sql. Se guarda esta marca para distinguirlas de las que vengan del analizador.
+const NIV={leve:1,moderada:2,grave:3};
+// Marca de las sesiones que se apuntaban a mano antes de que el analizador guardara solo
+// (sesion.ruta_video_lateral es obligatoria). Ya no se crean, pero pueden quedar algunas.
 const SIN_VIDEO="manual: sin vídeo";
 const $=s=>document.querySelector(s);
 const fmt=(n,d=0)=>n==null||isNaN(n)?"–":Number(n).toFixed(d).replace(".",",");
@@ -313,7 +301,7 @@ function pintar(){
     :paso==="cargando"?"Cargando tus datos…"
     :paso==="acceso"?"Para ver y guardar tus datos tienes que entrar con tu cuenta."
     :paso==="perfil"?"Cuenta creada. Falta tu perfil para empezar."
-    :S.length||P.length?"Tus datos. Solo los ves tú.":"Todavía no tienes datos. Añade tu primera sesión con el formulario de abajo. Solo los verás tú.";
+    :S.length||P.length?"Tus datos. Solo los ves tú.":"Todavía no tienes datos. Analiza tu primer tiro en el Analizador de vídeo y guárdalo: aparecerá aquí. Solo lo verás tú.";
   // cifras
   const first=S[0],last=S[S.length-1];
   const acierto=s=>s.tiros?100*s.anotados/s.tiros:null;
@@ -473,44 +461,12 @@ if(sb)sb.auth.onAuthStateChange((evento,sesion)=>{
 });
 
 // ===== Formularios =====
-const hoy=fechaLocal(Date.now());$("#s-fecha").value=hoy;$("#p-fecha").value=hoy;
+const hoy=fechaLocal(Date.now());$("#p-fecha").value=hoy;
 function pintarFormularios(){
-  $("#s-errs").innerHTML=ERRORES.map((e,i)=>`<label for="se${i}">${esc(e)}<select id="se${i}"><option value="">no</option><option>leve</option><option>moderada</option><option>grave</option></select></label>`).join("");
   $("#p-ej").innerHTML=[...new Set(Object.values(EJERCICIO))].map(j=>`<option>${esc(j)}</option>`).join("");
 }
 pintarFormularios();
-const num=id=>{const v=$(id).value;return v===""?null:parseFloat(v)};
 
-// Una sesión del formulario se guarda como en el modelo E-R:
-//   1 fila en sesion, N filas en tiro (las primeras "anotados" con anota = sí),
-//   y en el tiro nº 1 (el analizado) sus mediciones y los errores (presenta).
-// Supabase no permite una transacción desde el navegador: si falla un paso,
-// se borra la sesión y la cascada limpia lo que se hubiera creado.
-$("#f-ses").onsubmit=async e=>{e.preventDefault();const btn=e.submitter;
-  const tiros=+$("#s-tiros").value,anot=+$("#s-anot").value;if(anot>tiros){$("#s-msg").textContent="Los anotados no pueden ser más que los tiros.";return}
-  const errores={};ERRORES.forEach((x,i)=>{const g=$("#se"+i).value;if(g)errores[x]=g});
-  const puntuacion=Math.max(0,100-Object.values(errores).reduce((s,g)=>s+PUNTOS[g],0));
-  const medidas=[];VARS.forEach(v=>{const n=num({rodilla:"#s-rod",salida:"#s-sal",apice:"#s-api"}[v.k]);if(n!=null)medidas.push([cat.idVar[v.bd],n])});
-  if(btn)btn.disabled=true;$("#s-msg").textContent="Guardando…";
-  let idSesion=null;
-  try{
-    const s=await sb.from("sesion").insert({id_usuario:usuario.id,fecha_hora:new Date($("#s-fecha").value+"T12:00").toISOString(),
-      ruta_video_lateral:SIN_VIDEO,estado_analisis:"completado"}).select("id_sesion").single();
-    if(s.error)throw s.error;idSesion=s.data.id_sesion;
-    const t=await sb.from("tiro").insert(Array.from({length:tiros},(_,i)=>({id_sesion:idSesion,numero_tiro:i+1,anota:i<anot,puntuacion_tecnica:i===0?puntuacion:null})))
-      .select("id_tiro,numero_tiro");
-    if(t.error)throw t.error;
-    const t1=t.data.find(x=>x.numero_tiro===1).id_tiro;
-    if(medidas.length){const m=await sb.from("medicion").insert(medidas.map(([id_variable,valor])=>({id_tiro:t1,id_variable,valor,vista:"lateral"})));if(m.error)throw m.error}
-    const pres=Object.entries(errores).map(([n,gravedad])=>({id_tiro:t1,id_error:cat.idErr[n],gravedad}));
-    if(pres.length){const p=await sb.from("presenta").insert(pres);if(p.error)throw p.error}
-    $("#s-msg").textContent="Sesión guardada.";$("#f-ses").reset();$("#s-fecha").value=hoy;
-    await cargarMisDatos();
-  }catch(err){
-    if(idSesion)await sb.from("sesion").delete().eq("id_sesion",idSesion);
-    $("#s-msg").textContent="No se ha podido guardar: "+(err.message||err)+".";
-  }finally{if(btn)btn.disabled=false}
-};
 $("#f-pra").onsubmit=async e=>{e.preventDefault();$("#p-msg").textContent="Guardando…";
   const {error}=await sb.from("practica").insert({id_usuario:usuario.id,id_ejercicio:cat.idEj[$("#p-ej").value],fecha:$("#p-fecha").value,
     repeticiones_hechas:+$("#p-rep").value,completado:$("#p-comp").checked});

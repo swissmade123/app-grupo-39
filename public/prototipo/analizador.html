@@ -92,6 +92,10 @@ td small{display:block;color:var(--muted);font-size:.78rem}
 .grave{background:var(--bad-bg);color:var(--bad)} .s-grave{background:var(--bad)}
 .side{font-size:.86rem;color:var(--muted);margin:8px 0 0;padding-left:18px}
 .mode{font-size:.75rem;text-transform:uppercase;letter-spacing:1.2px;font-weight:700;color:var(--accent)}
+[hidden]{display:none!important}
+input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+.guardar .msg{font-size:.88rem;color:var(--muted);margin-top:8px;min-height:1.2em}
+.guardar .acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 </style>
 
 <div class="wrap">
@@ -130,6 +134,26 @@ td small{display:block;color:var(--muted);font-size:.78rem}
 
     <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
       <div class="panel errores" id="errores" aria-live="polite"></div>
+      <div class="panel guardar" id="guardar">
+        <h2>Guardar en mi progreso</h2>
+        <div id="g-fuera">
+          <p class="hint">Entra con tu cuenta para guardar este tiro: las medidas, los errores y la puntuación pasan solos a Progreso. Si no tienes cuenta, créala en <a href="progreso.html">Progreso</a>.</p>
+          <form id="g-login" class="row" style="margin-top:10px">
+            <label class="f">Correo<input type="email" id="g-email" autocomplete="email" required></label>
+            <label class="f">Contraseña<input type="password" id="g-pass" autocomplete="current-password" required></label>
+            <div class="acc" style="grid-column:1/-1;margin-top:0"><button class="btn primary" type="submit">Entrar</button></div>
+          </form>
+        </div>
+        <div id="g-dentro" hidden>
+          <p class="hint" id="g-quien"></p>
+          <div class="row" style="margin-top:10px">
+            <label class="f">¿Entró el tiro?<select id="g-anota"><option value="">Elige…</option><option value="1">Sí, entró</option><option value="0">No</option><option value="?">No lo sé</option></select></label>
+            <label class="f">Guardar en<select id="g-sesion"></select></label>
+          </div>
+          <div class="acc"><button class="btn primary" id="g-btn" type="button">Guardar este tiro</button><a href="progreso.html" class="btn">Ver mi progreso</a><button class="btn small" id="g-salir" type="button">Salir</button></div>
+        </div>
+        <div class="msg" id="g-msg" role="status"></div>
+      </div>
       <div class="panel">
         <h2>Tirador</h2>
         <div class="row">
@@ -153,6 +177,8 @@ td small{display:block;color:var(--muted);font-size:.78rem}
   </div>
 </div>
 
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // ========= Estado =========
 const FPS=30;
@@ -249,7 +275,7 @@ async function analizarVideo(file){
   const ok=frames.filter(f=>f.lm).length;
   if(!ok){estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   if(ok<frames.length*.5){estado(`Solo se ha detectado a la persona en ${ok} de ${frames.length} fotogramas. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.`,0)}
-  rellenarHuecos();miVideo={url,frames,W,H};$("#mine").hidden=false;prepararTodo();
+  rellenarHuecos();miVideo={url,frames,W,H,nombre:file.name};$("#mine").hidden=false;prepararTodo();
 }
 function volverAMiVideo(){
   if(!miVideo)return;playing=false;$("#play").textContent="Reproducir";
@@ -388,6 +414,7 @@ const CAT=[ // error, fase, combinación, rangos [variable, sexo, edad mín, eda
  {n:"Preparación lenta",fase:0,comb:"todas",r:[[11,null,12,null,0,0]],ej:["Drop de pies a pase rápido","Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión."]},
 ];
 const NIV={leve:1,moderada:2,grave:3};
+let ultimo=null; // último análisis (medidas y errores), lo que se guarda en Progreso
 function pintarErrores(ms){
   const edad=parseInt($("#edad").value),sexo=$("#sexo").value,val={};ms.forEach(m=>val[m.id]=m);
   const cuenta=[],tol=[],sinEv=[];
@@ -407,6 +434,9 @@ function pintarErrores(ms){
   cuenta.sort((a,b)=>NIV[b.grav]-NIV[a.grav]||a.e.fase-b.e.fase);
   const txt=m=>m.u==="bool"?(m.v?"sí":"no"):fmtN(m.v,m.d)+(m.u==="°"?"°":" "+m.u);
   const zona=([,,,,mn,mx],m)=>m.u==="bool"?"que no ocurra":mn!=null?`${fmtN(mn,m.d)}${m.u==="°"?"°":" "+m.u} o más`:`${fmtN(mx,m.d)}${m.u==="°"?"°":" "+m.u} o menos`;
+  // Lo que se guardará: cada error con su gravedad y el porqué (va a presenta.mensaje_feedback)
+  ultimo={ms,cuenta:cuenta.map(c=>({nombre:c.e.n,grav:c.grav,msg:c.malos.map(x=>{const m=val[x.r[0]];return`${m.n}: ${txt(m)}. Lo correcto es ${zona(x.r,m)}.`}).join(" ")}))};
+  pintarGuardar();
   let h=`<div class="head"><span class="count">${cuenta.length}</span><div><h2 style="margin:0">Errores detectados</h2><p class="hint">${edad} años, ${sexo}. Solo los que se ven en el vídeo lateral.</p></div></div>`;
   h+=cuenta.length?cuenta.map((c,i)=>`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${i===0?"1º · ":""}${c.e.n}<span class="pill ${c.grav}">${c.grav}</span></h4>
     ${c.malos.map(x=>{const m=val[x.r[0]];return`<p>${m.n}: <b>${txt(m)}</b>. Lo correcto es ${zona(x.r,m)}.</p>`}).join("")}
@@ -444,6 +474,100 @@ cv.onclick=e=>{if(!angMode)return;const r=cv.getBoundingClientRect();
   dibujar()};
 addEventListener("resize",()=>frames.length&&grafica());
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frames.length&&dibujar());
+
+// ========= Guardar en Progreso (Supabase) =========
+// Cada vídeo analizado es UN TIRO. Una sesión es un día de entrenamiento: el primer
+// tiro del día crea la sesión y los siguientes se pueden añadir a ella. Se guarda:
+//   sesion   -> ruta_video_lateral = nombre del archivo (el vídeo NO se sube: se analiza aquí)
+//   tiro     -> anota (lo dice el usuario: la pose no ve el balón) y puntuacion_tecnica
+//   medicion -> cada medida que se ha podido calcular (vista lateral; sí/no como 1/0)
+//   presenta -> cada error detectado, con su gravedad y el porqué en mensaje_feedback
+// RLS (002_seguridad.sql) hace que solo se pueda escribir en las sesiones propias.
+const cfg=window.SWISHMADE_CONFIG||{};
+const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
+const PUNTOS={leve:8,moderada:15,grave:25}; // misma puntuación técnica que el diagnóstico (propuesta para la demo)
+let usuario=null,perfil=null,idErr=null,guardando=false;
+const hoyLocal=()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
+
+function pintarGuardar(){
+  if(!$("#guardar"))return;
+  if(!sb){$("#g-fuera").hidden=true;$("#g-dentro").hidden=true;$("#g-msg").textContent="Sin conexión con la base de datos: no se puede guardar.";return}
+  $("#g-fuera").hidden=!!usuario;$("#g-dentro").hidden=!usuario;
+  if(!usuario)return;
+  const demo=source!=="video";
+  $("#g-btn").disabled=demo||guardando||!perfil;
+  if(!perfil)$("#g-quien").innerHTML='Te falta el perfil. Rellénalo en <a href="progreso.html">Progreso</a> y vuelve.';
+  else $("#g-quien").textContent=demo?"El ejemplo sintético no se guarda. Sube tu vídeo para guardar el tiro.":
+    `${perfil.nombre}: se guardarán ${ultimo?ultimo.ms.filter(m=>m.v!=null).length:0} medidas y ${ultimo?ultimo.cuenta.length:0} errores de este vídeo.`;
+}
+
+async function alEntrar(){
+  if(!usuario){perfil=null;pintarGuardar();return}
+  const [p,e,s]=await Promise.all([
+    sb.from("usuario").select("nombre,fecha_nacimiento,sexo,altura_cm,mano_dominante").eq("id_usuario",usuario.id).maybeSingle(),
+    sb.from("error").select("id_error,nombre"),
+    sb.from("sesion").select("id_sesion,fecha_hora").eq("id_usuario",usuario.id).order("fecha_hora",{ascending:false}).limit(20)]);
+  if(p.error||e.error||s.error){$("#g-msg").textContent="No se ha podido leer tu cuenta: "+(p.error||e.error||s.error).message;return}
+  perfil=p.data;idErr=Object.fromEntries(e.data.map(r=>[r.nombre,r.id_error]));
+  if(perfil){ // los datos del tirador salen del perfil, así el diagnóstico usa su edad y sexo reales
+    const nac=new Date(perfil.fecha_nacimiento),hoy=new Date();
+    let edad=hoy.getFullYear()-nac.getFullYear();if(hoy<new Date(hoy.getFullYear(),nac.getMonth(),nac.getDate()))edad--;
+    $("#edad").value=edad;$("#sexo").value=perfil.sexo;
+    if(perfil.altura_cm)$("#est").value=Math.round(perfil.altura_cm);
+    if(perfil.mano_dominante)$("#mano").value=perfil.mano_dominante;
+    if(frames.length)recalcular();
+  }
+  const fecha=r=>{const d=new Date(r.fecha_hora),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
+  const deHoy=s.data.filter(r=>fecha(r)===hoyLocal());
+  $("#g-sesion").innerHTML=deHoy.map(r=>`<option value="${r.id_sesion}">Sesión de hoy (${new Date(r.fecha_hora).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})})</option>`).join("")+`<option value="nueva">Una sesión nueva</option>`;
+  pintarGuardar();
+}
+
+async function guardarTiro(){
+  const anota=$("#g-anota").value;
+  if(!anota){$("#g-msg").textContent="Dinos si el tiro entró: el analizador no ve el balón.";$("#g-anota").focus();return}
+  if(!ultimo||source!=="video")return;
+  guardando=true;pintarGuardar();$("#g-msg").textContent="Guardando…";
+  let nuevaSesion=null,idTiro=null;
+  try{
+    let idSesion=$("#g-sesion").value,numero=1;
+    if(idSesion==="nueva"){
+      const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:miVideo?.nombre||"video",estado_analisis:"completado"}).select("id_sesion").single();
+      if(s.error)throw s.error;idSesion=nuevaSesion=s.data.id_sesion;
+    }else{
+      idSesion=+idSesion;
+      const u=await sb.from("tiro").select("numero_tiro").eq("id_sesion",idSesion).order("numero_tiro",{ascending:false}).limit(1);
+      if(u.error)throw u.error;numero=(u.data[0]?.numero_tiro||0)+1;
+    }
+    const puntuacion=Math.max(0,100-ultimo.cuenta.reduce((s,c)=>s+PUNTOS[c.grav],0));
+    const t=await sb.from("tiro").insert({id_sesion:idSesion,numero_tiro:numero,anota:anota==="?"?null:anota==="1",puntuacion_tecnica:puntuacion}).select("id_tiro").single();
+    if(t.error)throw t.error;
+    idTiro=t.data.id_tiro;
+    const med=ultimo.ms.filter(m=>m.v!=null).map(m=>({id_tiro:idTiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:"lateral"}));
+    if(med.length){const r=await sb.from("medicion").insert(med);if(r.error)throw r.error}
+    const pres=ultimo.cuenta.filter(c=>idErr[c.nombre]).map(c=>({id_tiro:idTiro,id_error:idErr[c.nombre],gravedad:c.grav,mensaje_feedback:c.msg}));
+    if(pres.length){const r=await sb.from("presenta").insert(pres);if(r.error)throw r.error}
+    $("#g-msg").innerHTML=`Tiro nº ${numero} guardado: puntuación ${puntuacion}, ${med.length} medidas y ${pres.length} errores. <a href="progreso.html">Ver mi progreso</a>`;
+    $("#g-anota").value="";await alEntrar();
+    if(nuevaSesion)$("#g-sesion").value=String(nuevaSesion); // el siguiente vídeo va, por defecto, a la misma sesión
+  }catch(err){
+    // Desde el navegador no hay transacciones: si falla a medias, se borra lo creado
+    // (la sesión nueva, o el tiro si la sesión ya existía) y la cascada limpia el resto.
+    if(nuevaSesion)await sb.from("sesion").delete().eq("id_sesion",nuevaSesion);
+    else if(idTiro)await sb.from("tiro").delete().eq("id_tiro",idTiro);
+    $("#g-msg").textContent="No se ha podido guardar: "+(err.message||err)+".";
+  }finally{guardando=false;pintarGuardar()}
+}
+
+if(sb){
+  sb.auth.onAuthStateChange((evento,ses)=>{const antes=usuario?.id;usuario=ses?.user??null;
+    if(antes!==usuario?.id)setTimeout(alEntrar,0)}); // no llamar a la base de datos dentro del aviso
+  $("#g-login").onsubmit=async e=>{e.preventDefault();$("#g-msg").textContent="Entrando…";
+    const {error}=await sb.auth.signInWithPassword({email:$("#g-email").value.trim(),password:$("#g-pass").value});
+    $("#g-msg").textContent=error?(error.message==="Invalid login credentials"?"Correo o contraseña incorrectos.":error.message==="Email not confirmed"?"Todavía no has confirmado el correo.":error.message):""};
+  $("#g-salir").onclick=()=>sb.auth.signOut();
+  $("#g-btn").onclick=guardarTiro;
+}
 
 // Arranque con el ejemplo sintético para que se vea el análisis completo
 $("#demo").click();
