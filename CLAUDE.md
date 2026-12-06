@@ -37,5 +37,6 @@ Normas para trabajar en este repositorio con Claude Code.
 
 ## Cosas a tener en cuenta
 - El catálogo de errores está copiado en `public/prototipo/diagnostico.html` y `public/prototipo/analizador.html`. Si cambian rangos, cambiarlo en los dos (y en una migración) hasta que lean de Supabase.
-- `public/prototipo/progreso.html` guarda en Supabase con cuentas (correo y contraseña de Supabase Auth). Las sesiones apuntadas a mano llevan `ruta_video_lateral = 'manual: sin vídeo'` y sus medidas y errores van en el tiro nº 1.
+- Las sesiones se guardan desde `public/prototipo/analizador.html` (botón "Guardar"): cada vídeo = 1 sesión; el analizador busca los tiros del vídeo (muñeca por encima de la nariz, hasta 2 min) y cada uno es un `tiro`; `ruta_video_lateral` = nombre del archivo (el vídeo no se sube). `progreso.html` las lee con cuentas de Supabase Auth; ya no hay entrada manual de sesiones (las antiguas llevan `ruta_video_lateral = 'manual: sin vídeo'`). Las prácticas sí se apuntan a mano en Progreso.
+- El catálogo de errores del analizador (`CAT`) sigue copiado en el HTML; los ids de error se leen de Supabase por nombre, así que los nombres deben coincidir con la tabla `error`.
 - En Supabase > Authentication > URL Configuration, la Site URL debe ser la web publicada; si no, el correo de confirmación lleva a `localhost`.
