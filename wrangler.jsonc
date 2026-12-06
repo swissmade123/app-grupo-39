@@ -8,5 +8,8 @@
   "assets": {
     "directory": "./public",
     "not_found_handling": "404-page"
-  }
+  },
+  // Los pull requests se publican como "preview" (npx wrangler preview),
+  // y ese comando exige este bloque aunque vaya vacío.
+  "previews": {}
 }
