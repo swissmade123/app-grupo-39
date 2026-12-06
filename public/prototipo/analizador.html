@@ -51,6 +51,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,label.btn:focus-wi
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .stage{position:relative;background:var(--stage);border-radius:8px;overflow:hidden;aspect-ratio:1/1;max-height:70vh;margin-inline:auto;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage canvas{touch-action:manipulation}
 .status{pointer-events:none;position:absolute;left:10px;top:10px;right:10px;font-size:.82rem;color:#e7ecf2;background:rgba(10,15,22,.72);padding:6px 10px;border-radius:6px}
 .bar{height:4px;background:var(--stage-line);border-radius:2px;margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent)}
@@ -269,6 +270,19 @@ async function detectar(t){
   return (res.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
 }
 
+// Imagen del fotograma actual del vídeo, en JPEG pequeño (unos 20 kB). Así, al avanzar
+// fotograma a fotograma, se pinta la imagen guardada en vez de pedir al navegador que
+// salte en el vídeo: algunos navegadores (sobre todo en móvil) no repintan el vídeo
+// parado al saltar, y se veía el esqueleto moverse con el vídeo quieto.
+const lienzoFoto=document.createElement("canvas");
+function foto(){
+  const k=Math.min(1,640/Math.max(W,H));lienzoFoto.width=Math.round(W*k);lienzoFoto.height=Math.round(H*k);
+  lienzoFoto.getContext("2d").drawImage(video,0,0,lienzoFoto.width,lienzoFoto.height);
+  return new Promise(r=>lienzoFoto.toBlob(r,"image/jpeg",.8));
+}
+let fondo={img:null,bmp:null};
+function pedirFondo(img){if(fondo.img===img)return;fondo={img,bmp:null};createImageBitmap(img).then(b=>{if(fondo.img===img){fondo.bmp=b;dibujar()}}).catch(()=>{})}
+
 // ---- Seguir al tirador cuando hay más gente en el vídeo ----
 // El tirador es, en el punto más alto del tiro, la persona con la muñeca más por encima de
 // la nariz. Desde ahí, hacia delante y hacia atrás, en cada fotograma se elige la persona
@@ -301,12 +315,13 @@ async function buscarTiros(dur){
   const alto=i=>Math.max(-Infinity,...pts[i].poses.map(manosArriba));
   const tramos=[];let cur=null;
   pts.forEach((p,i)=>{if(alto(i)>0){if(cur&&p.t-cur.fin<=.6){cur.fin=p.t;if(alto(i)>alto(cur.k))cur.k=i}else{cur={ini:p.t,fin:p.t,k:i};tramos.push(cur)}}});
-  const sube=k=>{ // ¿la persona del punto más alto tenía las manos abajo en el segundo anterior?
-    const tr=seguirTirador(pts.slice(Math.max(0,k-12),k+1),Math.min(k,12));
-    return tr.some(f=>f.lm&&Math.max(f.lm[15].y,f.lm[16].y)>Math.max(f.lm[11].y,f.lm[12].y)&&Math.min(f.lm[15].y,f.lm[16].y)>Math.min(f.lm[11].y,f.lm[12].y));
+  const sube=k=>{ // ¿la persona del punto más alto tenía las manos por debajo de la cara en el 1,5 s anterior?
+    const tr=seguirTirador(pts.slice(Math.max(0,k-15),k+1),Math.min(k,15)).slice(0,-1);
+    if(!tr.some(f=>f.lm))return true; // se le pierde (la cámara se mueve, alguien tapa): mejor contar el tiro y que se pueda quitar
+    return tr.some(f=>f.lm&&manosArriba(f.lm)<0);
   };
   let picos=tramos.filter(r=>sube(r.k)).map(r=>pts[r.k].t);
-  picos=picos.filter((t,i)=>i===0||t-picos[i-1]>=1.5).slice(0,15);  // dos tiros no pueden estar a menos de 1,5 s
+  picos=picos.filter((t,i)=>i===0||t-picos[i-1]>=1).slice(0,20);  // dos tiros no pueden estar a menos de 1 s
   return picos.map((t,i)=>{
     let a=Math.max(0,t-ANTES),b=Math.min(dur,t+DESPUES);
     if(i>0)a=Math.max(a,(picos[i-1]+t)/2);if(i<picos.length-1)b=Math.min(b,(t+picos[i+1])/2); // sin solaparse
@@ -332,10 +347,11 @@ async function analizarVideo(file){
   tiros=[];
   for(const v of vent){
     const crudo=[];
-    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){crudo.push({t,poses:await detectar(t)});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
+    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){crudo.push({t,poses:await detectar(t),img:await foto()});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
     let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
     if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
     const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
+    fr.forEach((f,i)=>f.img=crudo[i].img);
     if(fr.filter(f=>f.lm).length<fr.length*.5)continue; // casi sin persona: se descarta
     frames=fr;rellenarHuecos();
     tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:""});
@@ -369,7 +385,8 @@ function pintarSelector(){
 function verFinal(){
   if(source!=="video")return;const t=tiros[tiroAct],fin=Math.min(video.duration,t.pico+3),btn=$("#final");
   playing=false;$("#play").textContent="Reproducir";ctx.clearRect(0,0,W,H);btn.disabled=true;
-  const acabar=()=>{video.removeEventListener("timeupdate",mira);video.removeEventListener("ended",acabar);video.pause();btn.disabled=false;mostrarFrame()};
+  video.dataset.reproduciendo="1";
+  const acabar=()=>{delete video.dataset.reproduciendo;video.removeEventListener("timeupdate",mira);video.removeEventListener("ended",acabar);video.pause();btn.disabled=false;mostrarFrame()};
   const mira=()=>{if(video.currentTime>=fin)acabar()};
   seekTo(t.ini).then(()=>video.play()).then(()=>{video.addEventListener("timeupdate",mira);video.addEventListener("ended",acabar)}).catch(acabar);
 }
@@ -453,6 +470,7 @@ function css(v){return getComputedStyle(document.documentElement).getPropertyVal
 function dibujar(){
   const f=frames[cur];if(!f)return;
   ctx.clearRect(0,0,W,H);
+  if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);if(fondo.img===f.img&&fondo.bmp)ctx.drawImage(fondo.bmp,0,0,W,H)}
   if(source==="demo"){
     ctx.fillStyle=css("--stage");ctx.fillRect(0,0,W,H);
     ctx.strokeStyle=css("--stage-line");ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,S.ground+4);ctx.lineTo(W,S.ground+4);ctx.stroke();
@@ -563,17 +581,17 @@ $("#prev").onclick=()=>{cur=Math.max(0,cur-1);mostrarFrame()};
 $("#next").onclick=()=>{cur=Math.min(frames.length-1,cur+1);mostrarFrame()};
 $("#play").onclick=()=>{playing=!playing;$("#play").textContent=playing?"Pausa":"Reproducir";if(playing)tick()};
 function tick(){if(!playing)return;cur=(cur+1)%frames.length;mostrarFrame().then(()=>setTimeout(tick,1000/FPS))}
-async function mostrarFrame(){if(source==="video"){await seekTo(Math.min(frames[cur].t,video.duration-.001))}dibujar()}
+async function mostrarFrame(){if(source==="video"&&!frames[cur]?.img){await seekTo(Math.min(frames[cur].t,video.duration-.001))}dibujar()}
 $("#est").oninput=recalcular;$("#edad").oninput=pintarMedidas;$("#sexo").onchange=pintarMedidas;$("#mano").onchange=recalcular;
 $("#chart").onclick=e=>{const r=e.currentTarget.getBoundingClientRect();const k=(e.clientX-r.left-36)/(r.width-76);cur=Math.max(0,Math.min(frames.length-1,Math.round(k*(frames.length-1))));mostrarFrame()};
-$("#angbtn").onclick=()=>{angMode=true;angPts=[];angRes=null;estado("Ve a un fotograma justo después de la suelta y pulsa sobre el balón.",0);$("#sbar").style.width="0";dibujar()};
-cv.onclick=e=>{if(!angMode)return;const r=cv.getBoundingClientRect();
+$("#angbtn").onclick=()=>{angMode=true;cv.style.cursor="crosshair";angPts=[];angRes=null;estado("Ve a un fotograma justo después de la suelta y pulsa sobre el balón.",0);$("#sbar").style.width="0";dibujar()};
+cv.addEventListener("pointerup",e=>{if(!angMode)return;e.preventDefault();const r=cv.getBoundingClientRect();
   // el lienzo usa object-fit: contain; convertir el clic a píxeles del fotograma
   const s=Math.min(r.width/W,r.height/H),ox=(r.width-W*s)/2,oy=(r.height-H*s)/2;
   angPts.push({x:(e.clientX-r.left-ox)/s,y:(e.clientY-r.top-oy)/s,f:cur});
   if(angPts.length===1)estado("Avanza 3 o 4 fotogramas y vuelve a pulsar sobre el balón.",.5);
   else{const[a,b]=angPts;angRes=Math.abs(Math.atan2(-(b.y-a.y),Math.abs(b.x-a.x))*180/Math.PI);angMode=false;estado("");pintarMedidas()}
-  dibujar()};
+  cv.style.cursor=angMode?"crosshair":"";dibujar()});
 addEventListener("resize",()=>frames.length&&grafica());
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frames.length&&dibujar());
 
