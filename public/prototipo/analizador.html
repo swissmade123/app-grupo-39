@@ -264,8 +264,15 @@ const MAX_VIDEO=120;            // segundos que se miran como mucho en la pasada
 const ANTES=1.4, DESPUES=.8;    // ventana de cada tiro alrededor del punto más alto de la muñeca
 
 // Devuelve todas las personas del fotograma (hasta 3), cada una como lista de 33 puntos en píxeles.
-async function detectar(t){
-  await seekTo(Math.min(t,video.duration-.001));
+// Tras saltar, Safari avisa de que ha llegado ("seeked") antes de tener el fotograma pintado.
+// Si se lee entonces, sale una imagen a medias (mitad de un fotograma y mitad de otro).
+// requestVideoFrameCallback avisa cuando el fotograma nuevo ya está listo; si el navegador
+// no lo tiene o no avisa, se espera como mucho 150 ms.
+const cuadroListo=()=>new Promise(r=>{let hecho=false;const fin=()=>{if(!hecho){hecho=true;r()}};
+  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(fin);setTimeout(fin,video.requestVideoFrameCallback?100:40)});
+async function detectar(t,esperar=false){ // esperar: solo en la pasada completa (la rápida no guarda fotos)
+  const antes=video.currentTime;await seekTo(Math.min(t,video.duration-.001));
+  if(esperar&&Math.abs(video.currentTime-antes)>1e-3)await cuadroListo();
   tsClock+=Math.round(1000/FPS);const res=landmarker.detectForVideo(video,tsClock);
   return (res.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
 }
@@ -280,8 +287,10 @@ function foto(){
   lienzoFoto.getContext("2d").drawImage(video,0,0,lienzoFoto.width,lienzoFoto.height);
   return new Promise(r=>lienzoFoto.toBlob(r,"image/jpeg",.8));
 }
-let fondo={img:null,bmp:null};
-function pedirFondo(img){if(fondo.img===img)return;fondo={img,bmp:null};createImageBitmap(img).then(b=>{if(fondo.img===img){fondo.bmp=b;dibujar()}}).catch(()=>{})}
+// Mientras se prepara la foto del fotograma nuevo se sigue pintando la anterior: si se dejara
+// el lienzo vacío un instante, se vería el vídeo de debajo (otro fotograma) y parecería un corte.
+let fondo={img:null,bmp:null},ultimaFoto=null;
+function pedirFondo(img){if(fondo.img===img)return;fondo={img,bmp:null};createImageBitmap(img).then(b=>{if(fondo.img===img){fondo.bmp=b;ultimaFoto=b;dibujar()}}).catch(()=>{})}
 
 // ---- Seguir al tirador cuando hay más gente en el vídeo ----
 // El tirador es, en el punto más alto del tiro, la persona con la muñeca más por encima de
@@ -347,7 +356,7 @@ async function analizarVideo(file){
   tiros=[];
   for(const v of vent){
     const crudo=[];
-    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){crudo.push({t,poses:await detectar(t),img:await foto()});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
+    for(let t=v.ini;t<=v.fin+1e-6;t+=1/FPS){crudo.push({t,poses:await detectar(t,true),img:await foto()});if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}: fotograma ${hechos} de ${total}…`,.4+.6*hechos/total)}
     let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
     if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
     const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
@@ -470,7 +479,7 @@ function css(v){return getComputedStyle(document.documentElement).getPropertyVal
 function dibujar(){
   const f=frames[cur];if(!f)return;
   ctx.clearRect(0,0,W,H);
-  if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);if(fondo.img===f.img&&fondo.bmp)ctx.drawImage(fondo.bmp,0,0,W,H)}
+  if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);const b=fondo.img===f.img&&fondo.bmp?fondo.bmp:ultimaFoto;if(b)ctx.drawImage(b,0,0,W,H)}
   if(source==="demo"){
     ctx.fillStyle=css("--stage");ctx.fillRect(0,0,W,H);
     ctx.strokeStyle=css("--stage-line");ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,S.ground+4);ctx.lineTo(W,S.ground+4);ctx.stroke();
