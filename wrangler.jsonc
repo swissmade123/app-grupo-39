@@ -1,0 +1,12 @@
+// Configuración de Cloudflare (Workers con archivos estáticos).
+// Cloudflare ejecuta "npx wrangler deploy" y necesita saber qué carpeta publicar:
+// publicamos solo public/. Así no salen a la web supabase/, CLAUDE.md ni .git.
+// No hay código de servidor: solo HTML, JS y los archivos de MediaPipe.
+{
+  "name": "app-grupo-39",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,376 @@
+<title>Diagnóstico del tiro</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: banda superior tipo marcador; debajo dos columnas (mediciones | diagnóstico), que se apilan en móvil. */
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --ink:#17212e; --muted:#5b6878; --line:#d8dee7;
+  --accent:#e0661b; --accent-ink:#ffffff; --court:#1d3557;
+  --ok:#2f7d4f; --ok-bg:#e3f2e8; --warn:#a86a00; --warn-bg:#fdf1d8; --bad:#b3261e; --bad-bg:#fbe4e2; --info-bg:#e8eef7;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Source Sans 3","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f151d; --surface:#17202b; --ink:#e7ecf2; --muted:#9aa7b6; --line:#2b3948;
+  --accent:#f27a30; --accent-ink:#111; --court:#9cc0ec;
+  --ok:#6cc58f; --ok-bg:#16301f; --warn:#e9b44c; --warn-bg:#33270e; --bad:#f08a80; --bad-bg:#3a1a18; --info-bg:#1b2a3c; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f151d; --surface:#17202b; --ink:#e7ecf2; --muted:#9aa7b6; --line:#2b3948;
+  --accent:#f27a30; --accent-ink:#111; --court:#9cc0ec;
+  --ok:#6cc58f; --ok-bg:#16301f; --warn:#e9b44c; --warn-bg:#33270e; --bad:#f08a80; --bad-bg:#3a1a18; --info-bg:#1b2a3c; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;border-bottom:3px solid var(--court);padding-bottom:12px}
+h1{font-family:var(--display);font-weight:700;font-size:2.4rem;line-height:1;margin:0;letter-spacing:.5px;text-wrap:balance}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);margin:4px 0 0;max-width:60ch}
+nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
+nav.tabs button{font:600 .95rem var(--body);border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:6px;cursor:pointer}
+nav.tabs button[aria-selected="true"]{background:var(--court);color:var(--bg);border-color:var(--court)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
+.presets .lbl{font-size:.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700}
+.presets button{font:600 .9rem var(--body);background:var(--surface);border:1px dashed var(--muted);color:var(--ink);padding:6px 12px;border-radius:20px;cursor:pointer}
+.presets button.on{border-style:solid;border-color:var(--accent);color:var(--accent)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.panel h2{font-family:var(--display);font-size:1.45rem;font-weight:700;margin:0 0 4px;letter-spacing:.3px}
+.panel h3{font-size:.78rem;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:18px 0 8px;font-weight:700}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:.85rem;font-weight:600}
+input[type=date],input[type=number],select{font:400 .95rem var(--body);padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px}
+.checks label{display:flex;gap:6px;align-items:center;font-size:.92rem}
+.meas{display:flex;flex-direction:column;gap:2px}
+.m{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.m:first-child{border-top:0}
+.m .name{font-size:.92rem;min-width:0}
+.m .name small{display:block;color:var(--muted);font-size:.78rem}
+.m.off{opacity:.45}
+.m input[type=number]{font-family:var(--mono);text-align:right}
+.m .bool{justify-self:end;display:flex;gap:6px;align-items:center;font-size:.88rem}
+.unit{font-family:var(--mono);font-size:.75rem;color:var(--muted)}
+.score{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 4px}
+.tile{flex:1 1 120px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.tile b{display:block;font-family:var(--display);font-size:2rem;line-height:1;font-variant-numeric:tabular-nums}
+.tile span{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-weight:700}
+.first{border:2px solid var(--accent);border-radius:10px;padding:14px 16px;margin:14px 0}
+.first .eyebrow{font-size:.75rem;text-transform:uppercase;letter-spacing:1.4px;color:var(--accent);font-weight:700}
+.first h4{font-family:var(--display);font-size:1.5rem;margin:2px 0 4px}
+.first p{margin:0}
+.err{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:6px minmax(0,1fr);gap:12px}
+.stripe{border-radius:3px}
+.err h4{margin:0;font-size:1.05rem;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.pill{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.8px;padding:2px 8px;border-radius:20px}
+.leve{background:var(--ok-bg);color:var(--ok)} .s-leve{background:var(--ok)}
+.moderada{background:var(--warn-bg);color:var(--warn)} .s-moderada{background:var(--warn)}
+.grave{background:var(--bad-bg);color:var(--bad)} .s-grave{background:var(--bad)}
+.tag{font-size:.75rem;color:var(--muted);font-weight:600}
+.err ul{margin:6px 0;padding-left:18px;font-size:.92rem}
+.err .ex{font-size:.9rem;background:var(--info-bg);border-radius:6px;padding:8px 10px;margin-top:6px}
+.side{font-size:.9rem}
+.side li{margin:3px 0}
+.empty{padding:14px;border:1px dashed var(--line);border-radius:8px;color:var(--muted)}
+.warnbox{background:var(--warn-bg);color:var(--ink);border-radius:8px;padding:10px 12px;font-size:.9rem;margin-top:10px}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0 20px}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--bg);font-family:var(--mono);font-size:.76rem;font-weight:600;white-space:nowrap}
+td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pk{color:var(--bad)} .fk{font-style:italic}
+.prose{max-width:72ch}
+.prose ol li,.prose ul li{margin:6px 0}
+.flag{display:inline-block;font-size:.7rem;font-weight:700;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:0 5px;margin-left:4px;vertical-align:1px}
+@media (prefers-reduced-motion:no-preference){.err,.first{animation:in .25s ease-out}@keyframes in{from{transform:translateY(3px)}to{transform:none}}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Diagnóstico <span>del tiro</span></h1>
+      <p class="sub">Prototipo 1 de la app. A partir de la edad, el sexo y las medidas de un tiro, aplica el catálogo de errores de ref y dice qué corregir primero y con qué ejercicio.</p>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="t-diag" aria-selected="true" data-v="diagnostico">Diagnóstico</button>
+      <button role="tab" id="t-cat" aria-selected="false" data-v="catalogo">Catálogo (tablas)</button>
+      <button role="tab" id="t-como" aria-selected="false" data-v="como-decide">Cómo decide</button>
+    </nav>
+  </header>
+
+  <section id="v-diagnostico">
+    <div class="presets" id="presets"><span class="lbl">Tiradores de ejemplo</span></div>
+    <div class="grid">
+      <div class="panel">
+        <h2>Tirador y vídeo</h2>
+        <p class="hint">En la app real esto sale de USUARIO y SESIÓN, y las medidas las calcula el análisis del vídeo. Aquí las metéis a mano para probar las reglas.</p>
+        <div class="row" style="margin-top:12px">
+          <label class="f">Fecha de nacimiento<input type="date" id="nac"></label>
+          <label class="f">Sexo<select id="sexo"><option value="femenino">Femenino</option><option value="masculino">Masculino</option></select></label>
+          <label class="f">Mano dominante<select id="mano"><option>derecha</option><option>izquierda</option></select></label>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="lateral" checked disabled> Vídeo lateral</label>
+          <label><input type="checkbox" id="frontal" checked> Vídeo frontal</label>
+          <label><input type="checkbox" id="pase"> Tiro con pase</label>
+        </div>
+        <h3>Medidas del tiro</h3>
+        <div id="meas" class="meas"></div>
+      </div>
+      <div class="panel" id="out" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="v-catalogo" hidden>
+    <div class="panel prose" style="max-width:none;margin-top:16px">
+      <h2>Las tablas del modelo, con datos</h2>
+      <p class="hint">Son las tablas que salen del E-R (con la propuesta A ya aplicada: cada RANGO apunta a su VARIABLE). El diagnóstico lee solo de aquí, así que cambiar un umbral es cambiar un dato, no el código. Clave primaria en <span class="pk">rojo</span>, clave foránea en <span class="fk">cursiva</span>.</p>
+      <div id="tablas"></div>
+    </div>
+  </section>
+
+  <section id="v-como-decide" hidden>
+    <div class="panel prose" style="margin-top:16px" id="como"></div>
+  </section>
+</div>
+
+<script>
+// ===== Datos: las tablas del modelo E-R (catálogo de ref) =====
+const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
+// variable: id_variable, nombre, unidad (+ datos de interfaz: etiqueta, tipo, paso para la gravedad, rango del input)
+const VARIABLE=[
+ {id:1,nombre:"posicion_balon_ombligo",unidad:"cm",et:"Punto más bajo del balón respecto al ombligo",ayuda:"+ por encima, − por debajo",tipo:"num",paso:5,min:-30,max:40,step:1,fase:"Preparación"},
+ {id:2,nombre:"angulo_minimo_rodilla",unidad:"°",et:"Ángulo mínimo de rodilla",ayuda:"180° = pierna estirada",tipo:"num",paso:10,min:70,max:180,step:1,fase:"Piernas"},
+ {id:3,nombre:"codos_simetricos",unidad:"sí/no",et:"Los dos codos van simétricos",tipo:"bool",fase:"Set point"},
+ {id:4,nombre:"dos_munecas_flexionan",unidad:"sí/no",et:"Las dos muñecas flexionan al soltar",tipo:"bool",fase:"Suelta"},
+ {id:5,nombre:"torsion_tronco",unidad:"°",et:"Giro de hombros respecto a los pies en el vuelo",tipo:"num",paso:10,min:0,max:90,step:1,fase:"Vuelo"},
+ {id:6,nombre:"dedos_guia_delante",unidad:"sí/no",et:"Dedos de la mano guía se extienden hacia delante",tipo:"bool",fase:"Follow-through"},
+ {id:7,nombre:"palma_guia_no_lateral",unidad:"sí/no",et:"La palma guía no queda lateral",tipo:"bool",fase:"Follow-through"},
+ {id:8,nombre:"pausa_set_point",unidad:"s",et:"Pausa entre set point y extensión de cadera",tipo:"num",paso:.1,min:0,max:1.5,step:.01,fase:"Set point"},
+ {id:9,nombre:"angulo_salida_balon",unidad:"°",et:"Ángulo de salida del balón",ayuda:"respecto a la horizontal",tipo:"num",paso:4,min:20,max:75,step:1,fase:"Suelta"},
+ {id:10,nombre:"codo_bajo_ojos",unidad:"sí/no",et:"El codo acaba por debajo de los ojos",tipo:"bool",fase:"Follow-through"},
+ {id:11,nombre:"dip_tras_recepcion",unidad:"sí/no",et:"El descenso (dip) empieza después de recibir",tipo:"bool",fase:"Preparación"},
+ {id:12,nombre:"suelta_antes_apice",unidad:"s",et:"Tiempo de la suelta antes del punto más alto del salto",ayuda:"0 = en el ápice, negativo = bajando",tipo:"num",paso:.05,min:-.4,max:.4,step:.01,fase:"Suelta"},
+ {id:13,nombre:"apertura_codo",unidad:"°",et:"Apertura del codo hacia fuera en el set point",ayuda:"0° = codo vertical",tipo:"num",paso:3,min:0,max:45,step:1,fase:"Set point"},
+ {id:14,nombre:"balon_detras_frente",unidad:"sí/no",et:"El balón pasa por detrás de la frente al armar",tipo:"bool",fase:"Set point"},
+ {id:15,nombre:"palma_hacia_fuera",unidad:"sí/no",et:"La palma de tiro acaba mirando hacia fuera",tipo:"bool",fase:"Follow-through"},
+ {id:16,nombre:"altura_suelta_relativa",unidad:"× estatura",et:"Altura de la suelta",ayuda:"dividida por la estatura",tipo:"num",paso:.05,min:.8,max:1.7,step:.01,fase:"Suelta"},
+];
+// error: id_error, nombre, descripcion, fase_tiro, segmento_corporal, vista_necesaria, requiere_pase  (+ combina: propuesta nueva)
+const ERROR=[
+ {id:1,nombre:"Tiro desde cadera",descripcion:"El balón baja por debajo del ombligo antes de subir y la rodilla apenas flexiona.",fase:"Preparación",segmento:"Brazos y piernas",vista:"lateral",pase:false,combina:"todas"},
+ {id:2,nombre:"Tiro a dos manos",descripcion:"Los dos codos trabajan igual y las dos muñecas empujan al soltar.",fase:"Suelta",segmento:"Brazos",vista:"frontal",pase:false,combina:"todas"},
+ {id:3,nombre:"Torsión de tronco",descripcion:"Los hombros giran más de 30° respecto a los pies durante el vuelo.",fase:"Vuelo",segmento:"Tronco",vista:"frontal",pase:false,combina:"todas"},
+ {id:4,nombre:"Thumb flick",descripcion:"La mano guía empuja el balón con el pulgar al soltar.",fase:"Follow-through",segmento:"Mano guía",vista:"frontal",pase:false,combina:"alguna"},
+ {id:5,nombre:"Pausa en cadena (hitch)",descripcion:"El balón llega al set point pero la cadera se para o se retrasa más de 0,2 s.",fase:"Set point",segmento:"Cadera",vista:"lateral",pase:false,combina:"todas"},
+ {id:6,nombre:"Arco plano",descripcion:"El balón sale con poco ángulo o el codo acaba por debajo de los ojos.",fase:"Suelta",segmento:"Brazo de tiro",vista:"lateral",pase:false,combina:"alguna"},
+ {id:7,nombre:"Preparación lenta",descripcion:"Recibe erguido y baja (dip) cuando ya tiene el balón.",fase:"Preparación",segmento:"Piernas",vista:"lateral",pase:true,combina:"todas"},
+ {id:8,nombre:"Falso two-motion",descripcion:"Suspensión larga: suelta en el ápice o bajando y el tiro se queda corto.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
+ {id:9,nombre:"Late release (caída)",descripcion:"Suelta cuando el cuerpo ya está cayendo.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
+ {id:10,nombre:"Tensión de hombro",descripcion:"Fuerza el codo a 90° vertical y tensa cuello y hombro, contra el valgo natural.",fase:"Set point",segmento:"Hombro y codo",vista:"frontal",pase:false,combina:"todas"},
+ {id:11,nombre:"Catapulta",descripcion:"El balón pasa por detrás de la frente antes de lanzar.",fase:"Set point",segmento:"Brazos",vista:"lateral",pase:false,combina:"todas"},
+ {id:12,nombre:"Tiro de brazos",descripcion:"Casi no flexiona las rodillas y todo el impulso sale de los brazos.",fase:"Piernas",segmento:"Piernas",vista:"lateral",pase:false,combina:"todas"},
+ {id:13,nombre:"Rotación exterior de muñeca",descripcion:"En el follow-through la palma acaba mirando hacia fuera, no al aro.",fase:"Follow-through",segmento:"Muñeca",vista:"frontal",pase:false,combina:"todas"},
+ {id:14,nombre:"Suelta baja",descripcion:"Suelta el balón demasiado bajo para su estatura.",fase:"Suelta",segmento:"Brazo de tiro",vista:"lateral",pase:false,combina:"todas"},
+];
+// rango: id_rango, id_error, id_variable, sexo (null = los dos), edad_minima, edad_maxima (null = sin tope), valor_minimo, valor_maximo = ZONA CORRECTA
+let rid=0; const R=(e,v,sexo,emin,emax,vmin,vmax,prop)=>({id:++rid,id_error:e,id_variable:v,sexo,edad_min:emin,edad_max:emax,vmin,vmax,prop:!!prop});
+const RANGO=[
+ R(1,1,null,6,null,0,null), R(1,2,null,6,null,null,150),
+ R(2,3,null,6,null,0,0), R(2,4,null,6,null,0,0),
+ R(3,5,null,6,null,null,30),
+ R(4,6,null,12,16,0,0), R(4,7,null,12,16,0,0),
+ R(5,8,null,6,null,null,.2),
+ R(6,9,null,6,null,42,null), R(6,10,null,6,null,0,0),
+ R(7,11,null,12,null,0,0),
+ R(8,12,"femenino",12,null,.05,null,true),
+ R(9,12,"masculino",12,null,.05,null,true),
+ R(10,13,null,6,null,5,null,true),
+ R(11,14,null,6,null,0,0),
+ R(12,2,null,6,null,null,150),
+ R(13,15,null,6,null,0,0),
+ R(14,16,"masculino",17,null,1.2,null,true),
+];
+const EJERCICIO=[
+ {id:1,nombre:"Tiro sentado en silla",descripcion:"Sentado en una silla, mantén el balón en el bolsillo alto y tira solo con la extensión, sin coger impulso desde abajo.",material:"Silla",dif:1},
+ {id:2,nombre:"Form shooting a una mano",descripcion:"A 1 metro del aro, tira solo con la mano dominante. La mano guía va escondida en la espalda.",material:"Ninguno",dif:1},
+ {id:3,nombre:"Tiro sobre la línea de banda",descripcion:"Pies y hombros alineados con una línea del suelo. Salta en vertical, sin girar.",material:"Una línea del suelo",dif:1},
+ {id:4,nombre:"Shadow shooting con moneda",descripcion:"Sujeta una moneda entre el pulgar y el índice de la mano guía y haz el gesto. Si la moneda cae, la mano guía ha empujado.",material:"Moneda",dif:1},
+ {id:5,nombre:"Tiro fluido continuo",descripcion:"Recibe el balón ya subiendo y tira en un solo tiempo rítmico. Prohibido pararse.",material:"Pasador",dif:2},
+ {id:6,nombre:"Tiro por encima de red o escoba",descripcion:"Pon un obstáculo alto delante o tira sentado en el suelo para obligarte a dar parábola.",material:"Escoba o red",dif:2},
+ {id:7,nombre:"Drop de pies a pase rápido",descripcion:"Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión.",material:"Pasador",dif:3},
+ {id:8,nombre:"Tiros desde rodillas",descripcion:"De rodillas, tira solo con core y brazos para soltar pronto y en un solo movimiento.",material:"Ninguno",dif:1},
+ {id:9,nombre:"Tiro rápido ascendente",descripcion:"Tira a tablero buscando soltar antes de llegar al punto más alto del salto.",material:"Ninguno",dif:2},
+ {id:10,nombre:"Index target",descripcion:"Deja el codo algo abierto (10-15° hacia fuera) y céntrate en que solo el índice acabe apuntando al centro del aro.",material:"Ninguno",dif:1},
+ {id:11,nombre:"Wall shooting",descripcion:"De espaldas a una pared, haz el gesto de tiro. Si el balón toca la pared al armar, el set point está demasiado atrás.",material:"Pared",dif:1},
+ {id:12,nombre:"Sentadilla a tiro",descripcion:"En el calentamiento, sentadilla profunda (90°) antes de cada lanzamiento, para crear el hábito de cadena cinética.",material:"Ninguno",dif:2},
+ {id:13,nombre:"Freeze follow-through",descripcion:"Congela la mano 3 segundos tras cada tiro y corrige la muñeca hasta que caiga recta hacia el aro.",material:"Ninguno",dif:1},
+];
+// se_corrige_con: id_error, id_ejercicio, prioridad
+const SE_CORRIGE_CON=[[1,1],[2,2],[3,3],[4,4],[5,5],[6,6],[7,7],[8,8],[9,9],[10,10],[11,11],[12,12],[13,13]].map(([e,j])=>({id_error:e,id_ejercicio:j,prioridad:1}));
+
+const V=id=>VARIABLE.find(v=>v.id===id), E=id=>ERROR.find(e=>e.id===id), J=id=>EJERCICIO.find(j=>j.id===id);
+const DEF={1:8,2:125,3:false,4:false,5:8,6:false,7:false,8:.08,9:48,10:false,11:false,12:.08,13:10,14:false,15:false,16:1.32};
+
+// ===== Ejemplos =====
+function nacPorEdad(a){const d=new Date();d.setFullYear(d.getFullYear()-a);d.setMonth(d.getMonth()-3);return d.toISOString().slice(0,10)}
+const PRESETS=[
+ {n:"Lucía, 10 años",edad:10,sexo:"femenino",frontal:true,pase:false,m:{1:-12,2:158,14:true,6:true}},
+ {n:"Marcos, 15 años",edad:15,sexo:"masculino",frontal:true,pase:true,m:{8:.34,6:true,16:1.12,11:true}},
+ {n:"Ana, 24 años",edad:24,sexo:"femenino",frontal:true,pase:false,m:{13:2,12:0,16:1.1,9:44}},
+ {n:"Javier, 31 años",edad:31,sexo:"masculino",frontal:false,pase:false,m:{2:162,9:38,12:-.06,15:true}},
+];
+let medidas={...DEF};
+
+const $=s=>document.querySelector(s);
+const fmt=(v,u)=>{if(u==="sí/no")return v?"sí":"no";const n=Math.abs(v)<10&&!Number.isInteger(v)?v.toFixed(2).replace(".",","):String(Math.round(v*10)/10).replace(".",",");return u==="°"?n+"°":n+" "+u};
+function edadDe(iso){if(!iso)return null;const b=new Date(iso),t=new Date();let a=t.getFullYear()-b.getFullYear();const m=t.getMonth()-b.getMonth();if(m<0||(m===0&&t.getDate()<b.getDate()))a--;return a}
+const grupo=a=>a==null?"":a<6?"menor de 6":a<=11?"6-11":a<=16?"12-16":"17+";
+
+// ===== Interfaz de medidas =====
+function pintarMedidas(){
+  const frontal=$("#frontal").checked,pase=$("#pase").checked;
+  const usada=v=>ERROR.filter(e=>RANGO.some(r=>r.id_error===e.id&&r.id_variable===v.id));
+  let h="";
+  FASES.forEach(f=>{
+    VARIABLE.filter(v=>v.fase===f).forEach(v=>{
+      const errs=usada(v);const vistaF=errs.every(e=>e.vista==="frontal"),needPase=errs.every(e=>e.pase);
+      const off=(vistaF&&!frontal)||(needPase&&!pase);
+      const why=vistaF&&!frontal?"necesita vídeo frontal":needPase&&!pase?"necesita tiro con pase":"";
+      const ctrl=v.tipo==="bool"
+        ?`<label class="bool"><input type="checkbox" id="v${v.id}" ${medidas[v.id]?"checked":""} ${off?"disabled":""}> sí</label>`
+        :`<input type="number" id="v${v.id}" value="${medidas[v.id]}" min="${v.min}" max="${v.max}" step="${v.step}" ${off?"disabled":""} aria-label="${v.et}">`;
+      h+=`<div class="m ${off?"off":""}"><div class="name">${v.et} <span class="unit">${v.tipo==="bool"?"":v.unidad}</span><small>${f}${v.ayuda?" · "+v.ayuda:""}${why?" · "+why:""}</small></div>${ctrl}</div>`;
+    });
+  });
+  $("#meas").innerHTML=h;
+  VARIABLE.forEach(v=>{const el=$("#v"+v.id);el.addEventListener("input",()=>{medidas[v.id]=v.tipo==="bool"?el.checked:parseFloat(el.value);diagnosticar()})});
+}
+
+// ===== Motor de diagnóstico =====
+const NIVEL={leve:1,moderada:2,grave:3};
+function evaluarRango(r,valor){
+  const v=V(r.id_variable);
+  if(v.tipo==="bool"){return valor?{fuera:true,grav:"moderada"}:{fuera:false}}
+  let exceso=0;
+  if(r.vmin!=null&&valor<r.vmin)exceso=r.vmin-valor;
+  if(r.vmax!=null&&valor>r.vmax)exceso=valor-r.vmax;
+  if(exceso<=0)return{fuera:false};
+  return{fuera:true,grav:exceso<=v.paso?"leve":exceso<=2*v.paso?"moderada":"grave"};
+}
+function zona(r){const v=V(r.id_variable);if(v.tipo==="bool")return"que no ocurra";
+  if(r.vmin!=null&&r.vmax!=null)return`entre ${fmt(r.vmin,v.unidad)} y ${fmt(r.vmax,v.unidad)}`;
+  return r.vmin!=null?`${fmt(r.vmin,v.unidad)} o más`:`${fmt(r.vmax,v.unidad)} o menos`}
+
+function diagnosticar(){
+  const edad=edadDe($("#nac").value),sexo=$("#sexo").value,frontal=$("#frontal").checked,pase=$("#pase").checked;
+  const corregir=[],tolerados=[],noEval=[];
+  if(edad==null||edad<6){
+    $("#out").innerHTML=`<h2>Diagnóstico</h2><div class="warnbox">${edad==null?"Introduce la fecha de nacimiento: la edad decide qué errores se corrigen.":"La app está pensada a partir de 6 años. Por debajo no hay rangos definidos."}</div>`;return}
+  ERROR.forEach(e=>{
+    const todos=RANGO.filter(r=>r.id_error===e.id);
+    const mios=todos.filter(r=>(r.sexo==null||r.sexo===sexo)&&edad>=r.edad_min&&(r.edad_max==null||edad<=r.edad_max));
+    if(!mios.length){ // sin rango para su grupo: se busca, pero no se le corrige
+      const algun=todos.length&&todos.some(r=>evaluarRango(r,medidas[r.id_variable]).fuera);
+      const vistaOk=e.vista!=="frontal"||frontal,paseOk=!e.pase||pase;
+      // si otro error mide lo mismo y sí vale para este tirador (falso two-motion / late release), no se repite
+      const vars=todos.map(r=>r.id_variable).join();
+      const gemelo=ERROR.some(o=>o.id!==e.id&&RANGO.filter(r=>r.id_error===o.id).map(r=>r.id_variable).join()===vars&&RANGO.some(r=>r.id_error===o.id&&(r.sexo==null||r.sexo===sexo)&&edad>=r.edad_min&&(r.edad_max==null||edad<=r.edad_max)));
+      if(algun&&vistaOk&&paseOk&&!gemelo)tolerados.push({e,motivo:todos.every(r=>r.sexo&&r.sexo!==sexo)?"no se corrige en "+(sexo==="femenino"?"mujeres":"hombres"):"no se corrige en el grupo "+grupo(edad)});
+      return}
+    if(e.vista==="frontal"&&!frontal){noEval.push({e,motivo:"falta el vídeo frontal"});return}
+    if(e.pase&&!pase){noEval.push({e,motivo:"hace falta grabar el tiro con pase"});return}
+    const res=mios.map(r=>({r,valor:medidas[r.id_variable],...evaluarRango(r,medidas[r.id_variable])}));
+    const malas=res.filter(x=>x.fuera);
+    const hay=e.combina==="todas"?malas.length===res.length:malas.length>0;
+    if(!hay)return;
+    const grav=malas.reduce((g,x)=>NIVEL[x.grav]>NIVEL[g]?x.grav:g,"leve");
+    const ej=SE_CORRIGE_CON.filter(s=>s.id_error===e.id).sort((a,b)=>a.prioridad-b.prioridad).map(s=>J(s.id_ejercicio));
+    corregir.push({e,grav,malas,ej});
+  });
+  corregir.sort((a,b)=>NIVEL[b.grav]-NIVEL[a.grav]||FASES.indexOf(a.e.fase)-FASES.indexOf(b.e.fase));
+  const puntos=Math.max(0,100-corregir.reduce((s,c)=>s+{leve:8,moderada:15,grave:25}[c.grav],0));
+  pintarResultado({edad,sexo,corregir,tolerados,noEval,puntos});
+}
+
+function pintarResultado({edad,sexo,corregir,tolerados,noEval,puntos}){
+  const g=grupo(edad);
+  let h=`<h2>Diagnóstico</h2><p class="hint">${edad} años, ${sexo}: se aplican los rangos del grupo <b>${g}</b>${sexo==="femenino"?" para mujeres":" para hombres"}.</p>
+  <div class="score"><div class="tile"><span>A corregir</span><b>${corregir.length}</b></div><div class="tile"><span>Puntuación técnica</span><b>${puntos}</b></div><div class="tile"><span>Sin evaluar</span><b>${noEval.length}</b></div></div>`;
+  if(corregir.length){
+    const c=corregir[0],ej=c.ej[0];
+    h+=`<div class="first"><div class="eyebrow">Empieza por aquí</div><h4>${ej?ej.nombre:c.e.nombre}</h4><p>${ej?ej.descripcion:"Este error aún no tiene ejercicio asignado en el catálogo (pendiente de ref)."}</p><p class="hint" style="margin-top:6px">Corrige: ${c.e.nombre}. ${corregir.length>1?"Va primero porque es el más grave (a igual gravedad, se empieza por el que ocurre antes en el tiro). Mejor trabajar un error cada vez.":"Es el único error a corregir."}</p></div>`;
+    h+=`<h3>Errores a corregir, por orden</h3>`;
+    corregir.forEach(c=>{
+      h+=`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${c.e.nombre}<span class="pill ${c.grav}">${c.grav}</span><span class="tag">${c.e.fase}</span></h4>
+      <ul>${c.malas.map(x=>{const v=V(x.r.id_variable);return`<li>${v.et}: <b>${fmt(x.valor,v.unidad)}</b>. Lo correcto es ${zona(x.r)}.${x.r.prop?'<span class="flag">umbral a validar</span>':""}</li>`}).join("")}</ul>
+      ${c.ej.length?c.ej.map(j=>`<div class="ex"><b>${j.nombre}.</b> ${j.descripcion} <span class="tag">Material: ${j.material.toLowerCase()}</span></div>`).join(""):`<div class="ex">Sin ejercicio asignado todavía: pendiente de que ref lo defina.</div>`}</div></div>`;
+    });
+  }else{
+    h+=`<div class="empty">Ningún error a corregir para este grupo con estas medidas.</div>`;
+  }
+  h+=`<h3>Detectados pero no se corrigen en su grupo</h3>`;
+  h+=tolerados.length?`<ul class="side">${tolerados.map(t=>`<li><b>${t.e.nombre}</b>: ${t.motivo}. El usuario no lo verá; corregirlo antes de tiempo puede empeorar el tiro.</li>`).join("")}</ul>`:`<p class="hint">Ninguno.</p>`;
+  h+=`<h3>No se han podido evaluar</h3>`;
+  h+=noEval.length?`<ul class="side">${noEval.map(t=>`<li><b>${t.e.nombre}</b>: ${t.motivo}.</li>`).join("")}</ul>`:`<p class="hint">Se han evaluado todos los errores que tocan a este grupo.</p>`;
+  $("#out").innerHTML=h;
+}
+
+// ===== Catálogo =====
+function tabla(nombre,cols,filas){
+  return`<h3>${nombre}</h3><div class="tblwrap"><table><thead><tr>${cols.map(c=>`<th class="${c.k||""}">${c.h}</th>`).join("")}</tr></thead><tbody>${filas.map(f=>`<tr>${cols.map(c=>{const v=c.f(f);return`<td class="${c.n?"num":""}">${v==null?'<span class="tag">null</span>':v}</td>`}).join("")}</tr>`).join("")}</tbody></table></div>`}
+function pintarCatalogo(){
+  const n=x=>x==null?null:String(x).replace(".",",");
+  $("#tablas").innerHTML=
+   tabla("variable",[{h:"id_variable",k:"pk",f:r=>r.id,n:1},{h:"nombre",f:r=>r.nombre},{h:"unidad",f:r=>r.unidad}],VARIABLE)+
+   tabla("error",[{h:"id_error",k:"pk",f:r=>r.id,n:1},{h:"nombre",f:r=>r.nombre},{h:"fase_tiro",f:r=>r.fase},{h:"segmento_corporal",f:r=>r.segmento},{h:"vista_necesaria",f:r=>r.vista},{h:"requiere_pase",f:r=>r.pase?"sí":"no"},{h:"combinacion (propuesta)",f:r=>r.combina}],ERROR)+
+   tabla("rango",[{h:"id_rango",k:"pk",f:r=>r.id,n:1},{h:"id_error",k:"fk",f:r=>`${r.id_error} · ${E(r.id_error).nombre}`},{h:"id_variable",k:"fk",f:r=>`${r.id_variable} · ${V(r.id_variable).nombre}`},{h:"sexo",f:r=>r.sexo},{h:"edad_minima",f:r=>r.edad_min,n:1},{h:"edad_maxima",f:r=>r.edad_max,n:1},{h:"valor_minimo",f:r=>n(r.vmin),n:1},{h:"valor_maximo",f:r=>n(r.vmax),n:1}],RANGO)+
+   tabla("ejercicio",[{h:"id_ejercicio",k:"pk",f:r=>r.id,n:1},{h:"nombre",f:r=>r.nombre},{h:"material_necesario",f:r=>r.material},{h:"nivel_dificultad",f:r=>r.dif,n:1}],EJERCICIO)+
+   tabla("se_corrige_con",[{h:"id_error",k:"pk fk",f:r=>`${r.id_error} · ${E(r.id_error).nombre}`},{h:"id_ejercicio",k:"pk fk",f:r=>`${r.id_ejercicio} · ${J(r.id_ejercicio).nombre}`},{h:"prioridad",f:r=>r.prioridad,n:1}],SE_CORRIGE_CON);
+}
+$("#como").innerHTML=`<h2>Cómo decide</h2>
+<p>El diagnóstico sigue estos pasos con cada uno de los ${ERROR.length} errores del catálogo. Todo lo que usa está en las tablas de la pestaña Catálogo.</p>
+<ol>
+<li><b>Edad y grupo.</b> Calcula la edad con la fecha de nacimiento de USUARIO y la sitúa en 6-11, 12-16 o 17+.</li>
+<li><b>¿Se corrige a este tirador?</b> Busca los RANGO del error que valen para su edad y su sexo (sexo vacío = los dos). Si no hay ninguno, el error se mira pero no se le muestra: es el criterio de ref de no corregir a un niño lo que viene de la falta de fuerza.</li>
+<li><b>¿Se puede ver?</b> Si el error necesita vídeo frontal o tiro con pase (atributos de ERROR) y la SESIÓN no los tiene, queda como "no evaluado" en vez de darlo por bueno.</li>
+<li><b>Comparar.</b> Cada RANGO dice la zona correcta de una VARIABLE (valor mínimo y máximo). La MEDICIÓN del tiro fuera de esa zona cuenta como fallo.</li>
+<li><b>Combinar.</b> Si un error tiene dos rangos, mira si deben fallar <i>todas</i> las medidas (tiro a dos manos) o basta con <i>alguna</i> (arco plano).</li>
+<li><b>Gravedad.</b> Leve, moderada o grave según cuánto se sale de la zona. Es lo que se guarda en PRESENTA.</li>
+<li><b>Orden y ejercicio.</b> Ordena por gravedad y, a igualdad, por fase del tiro (de las piernas a la mano), y propone el ejercicio de SE CORRIGE CON con prioridad 1.</li>
+</ol>
+<h3>Lo que ha salido al construirlo</h3>
+<ul>
+<li><b>Falta un atributo en ERROR.</b> El modelo no dice si los rangos de un error se combinan con "todas" o con "alguna", y los dos casos existen. Propongo añadir <code>combinacion (todas / alguna)</code> a ERROR.</li>
+<li><b>Falso two-motion y late release</b> van como dos errores con la misma variable, uno con rango para mujeres y otro para hombres. Así cada uno tiene su ejercicio sin cambiar el modelo.</li>
+<li><b>Suelta baja</b> no tiene ejercicio en la tabla de ref, así que SE CORRIGE CON no tiene fila para ella.</li>
+</ul>
+<h3>Lo que tiene que validar ref <span class="flag">pendiente</span></h3>
+<ul>
+<li>Umbrales que no venían en su tabla y he puesto yo: tensión de hombro si el codo se abre menos de 5°; suelta al menos 0,05 s antes del ápice; suelta baja por debajo de 1,20 × estatura (cifra aproximada de memoria).</li>
+<li>Tiro desde cadera exige las dos cosas (balón bajo el ombligo y rodilla por encima de 150°). Si con una basta, se cambia a "alguna".</li>
+<li>Los escalones de gravedad (por ejemplo, 10° de rodilla por nivel) y la puntuación técnica (100 menos 8, 15 o 25 por error) son una propuesta para la demo.</li>
+<li>Ordenar de las piernas a la mano sigue la idea de cadena cinética: corregir primero la base. Conviene que lo confirme como entrenador.</li>
+</ul>`;
+
+// ===== Arranque =====
+function cargar(p,btn){
+  medidas={...DEF,...p.m};$("#nac").value=nacPorEdad(p.edad);$("#sexo").value=p.sexo;$("#frontal").checked=p.frontal;$("#pase").checked=p.pase;
+  document.querySelectorAll(".presets button").forEach(b=>b.classList.toggle("on",b===btn));
+  pintarMedidas();diagnosticar();
+}
+PRESETS.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.n;b.id="preset"+i;b.onclick=()=>cargar(p,b);$("#presets").appendChild(b)});
+["#nac","#sexo","#mano"].forEach(s=>$(s).addEventListener("input",diagnosticar));
+["#frontal","#pase"].forEach(s=>$(s).addEventListener("change",()=>{pintarMedidas();diagnosticar()}));
+function vista(v){["diagnostico","catalogo","como-decide"].forEach(x=>{$("#v-"+x).hidden=x!==v});document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v))}
+document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{vista(b.dataset.v);try{history.replaceState(null,"","#"+b.dataset.v)}catch(e){location.hash=b.dataset.v}});
+addEventListener("hashchange",()=>vista(location.hash.slice(1)||"diagnostico"));
+pintarCatalogo();
+cargar(PRESETS[0],$("#preset0"));
+const h=location.hash.slice(1);if(["catalogo","como-decide"].includes(h))vista(h);
+</script>
