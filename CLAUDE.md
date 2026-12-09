@@ -13,7 +13,7 @@ Normas para trabajar en este repositorio con Claude Code.
 - Web estática: HTML + JavaScript sin paso de compilación. Sin frameworks salvo acuerdo del grupo.
 - Supabase (PostgreSQL + Auth). supabase-js se carga por CDN con versión fija.
 - Cloudflare publica `main` con `npx wrangler deploy`: `wrangler.jsonc` sube solo la carpeta `public/` (archivos estáticos). Sin paso de compilación.
-- MediaPipe tasks-vision 0.10.14 servido desde `public/prototipo/mp/` (el modelo va renombrado a `.wasm`).
+- MediaPipe tasks-vision 0.10.14 servido desde `public/prototipo/mp/` (los modelos van renombrados a `.wasm`: pose lite para el análisis rápido, pose full y manos para el preciso, efficientdet_lite0 para el balón). Ningún archivo puede pasar de 25 MB (límite de Cloudflare): por eso no usamos pose heavy.
 
 ## Base de datos
 - Nombres en español, minúsculas, sin tildes ni espacios (`snake_case`).

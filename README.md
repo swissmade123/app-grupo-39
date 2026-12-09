@@ -11,7 +11,7 @@ Proyecto de la asignatura de Tecnología (INEF, 2º curso).
 | Web estática | HTML + JavaScript, sin compilar | este repositorio |
 | Base de datos | PostgreSQL con seguridad por filas (RLS) | Supabase |
 | Publicación | Cada cambio en `main` se publica solo | Cloudflare (`app-grupo-39`) |
-| Detección de postura | MediaPipe Pose en el propio navegador; el vídeo no sale del dispositivo | `public/prototipo/mp/` |
+| Detección de postura, balón y manos | MediaPipe (Pose, Object Detector y Hand Landmarker) en el propio navegador; el vídeo no sale del dispositivo | `public/prototipo/mp/` |
 
 ## Estructura
 
@@ -21,11 +21,11 @@ public/                    Lo que se publica en la web (y nada más)
   config.js                URL de Supabase y clave PUBLICABLE (nunca la secreta)
   404.html                 Página de "no encontrada"
   prototipo/
-    analizador.html        Analizador de vídeo (MediaPipe Pose, vista lateral)
+    analizador.html        Analizador de vídeo (vista lateral; análisis rápido o preciso)
     diagnostico.html       Diagnóstico: aplica el catálogo de errores y recomienda ejercicios
     catalogo.js            Lee el catálogo de errores, rangos y ejercicios de Supabase (lo usan diagnóstico y analizador)
     progreso.html          Progreso del tirador: cuentas (Supabase Auth) y datos en sesion/tiro/medicion/presenta/practica
-    mp/                    Modelo y librería de MediaPipe servidos desde aquí
+    mp/                    Modelos y librería de MediaPipe servidos desde aquí
 supabase/migraciones/
   001_tablas.sql           Las 11 tablas del modelo E-R
   002_seguridad.sql        Políticas RLS: catálogo público de solo lectura, datos de cada usuario privados
