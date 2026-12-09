@@ -84,6 +84,11 @@ td small{display:block;color:var(--muted);font-size:.78rem}
 .errores .head{display:flex;gap:14px;align-items:center}
 .err{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:6px minmax(0,1fr);gap:12px}
 .err:first-of-type{border-top:0}
+.errores .count.n-ok{color:var(--ok)} .errores .count.n-warn{color:var(--warn)} .errores .count.n-bad{color:var(--bad)}
+.errores details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.errores summary{cursor:pointer;font-weight:700;padding:4px 0}
+.errores .calc{font-family:var(--mono);font-size:.85rem;margin:4px 0 6px;font-variant-numeric:tabular-nums}
+.resta{font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--bad)}
 .stripe{border-radius:3px}
 .err h4{margin:0;font-size:1.02rem;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .err p{margin:3px 0 0;font-size:.9rem}
@@ -183,6 +188,7 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
 
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="catalogo.js"></script>
 <script>
 // ========= Estado =========
 const FPS=30;
@@ -367,6 +373,7 @@ async function analizarVideo(file){
   if(!tiros.length){estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   miVideo={url,tiros,W,H,nombre:file.name,guardado:false};$("#mine").hidden=false;
   tiroAct=-1;verTiro(0);
+  if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
   if(sinTiros)$("#mode").textContent="Tu vídeo · no se ha visto ningún tiro claro: se analizan los primeros 10 s";
 }
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
@@ -378,7 +385,7 @@ function verTiro(i){
 function pintarSelector(){
   const el=$("#tiros");el.hidden=source!=="video"||!tiros.length;if(el.hidden)return;
   const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`,t=tiros[tiroAct];
-  el.innerHTML=(tiros.length>1?`<span class="hint">${tiros.length} tiros en el vídeo:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}">Tiro ${i+1} · ${mmss(t.pico)}</button>`).join(""):"")+
+  el.innerHTML=(tiros.length>1?`<span class="hint">${tiros.length} tiros en el vídeo${tiros.every(t=>t.nota!=null)?`, media <b class="media">${Math.round(tiros.reduce((a,t)=>a+t.nota,0)/tiros.length)}</b>`:""}:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}" title="Puntuación del tiro">Tiro ${i+1} · ${mmss(t.pico)} · <b class="nota">${t.nota??"–"}</b></button>`).join(""):"")+
     `<span class="fila"><button class="btn small" id="final" type="button">▶ Ver cómo acaba</button>
      <label class="hint">¿Entró? <select id="anota-act"><option value="">Elige…</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>
      ${tiros.length>1?'<button class="btn small" id="quitar" type="button">Quitar este tiro</button>':""}</span>`;
@@ -527,9 +534,15 @@ function pintarMedidas(){
     return`<tr><td>${m.n}<small>${m.how} Sirve para: ${m.e}.</small></td><td class="v">${val}</td><td><span class="chip ${chip[m.c][0]}">${chip[m.c][1]}</span></td></tr>`}).join("");
   pintarErrores(ms);
 }
-// ========= Errores detectados: mismo catálogo y reglas que "Diagnóstico del tiro" (solo errores de vista lateral) =========
+// ========= Errores detectados: mismas reglas que "Diagnóstico del tiro" (solo errores de vista lateral) =========
+// El catálogo (errores, rangos y ejercicios) se lee de Supabase al abrir la página (catalogo.js).
+// CAT de abajo es solo la copia de respaldo para cuando no hay conexión; si cambia un rango,
+// se cambia en Supabase con una migración nueva y aquí no hace falta tocar nada.
+// PASO (cuánto hay que salirse de la zona para subir de gravedad) aún no está en la base de datos.
 const PASO={1:5,2:10,8:.1,9:4,12:.05,16:.05};
-const CAT=[ // error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
+const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
+let catOrigen="copia"; // "supabase" cuando se ha leído de la base de datos
+const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
  {n:"Tiro desde cadera",fase:0,comb:"todas",r:[[1,null,6,null,0,null],[2,null,6,null,null,150]],ej:["Tiro sentado en silla","Sentado en una silla, mantén el balón en el bolsillo alto y tira solo con la extensión, sin coger impulso desde abajo."]},
  {n:"Tiro de brazos",fase:1,comb:"todas",r:[[2,null,6,null,null,150]],ej:["Sentadilla a tiro","En el calentamiento, sentadilla profunda (90°) antes de cada lanzamiento, para crear el hábito de cadena cinética."]},
  {n:"Catapulta",fase:2,comb:"todas",r:[[14,null,6,null,0,0]],ej:["Wall shooting","De espaldas a una pared, haz el gesto de tiro. Si el balón toca la pared al armar, el set point está demasiado atrás."]},
@@ -540,7 +553,31 @@ const CAT=[ // error, fase, combinación, rangos [variable, sexo, edad mín, eda
  {n:"Suelta baja",fase:3,comb:"todas",r:[[16,"masculino",17,null,1.2,null]],ej:null},
  {n:"Preparación lenta",fase:0,comb:"todas",r:[[11,null,12,null,0,0]],ej:["Drop de pies a pase rápido","Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión."]},
 ];
+// Convierte las tablas de Supabase al formato de CAT (solo errores que se ven en el vídeo lateral)
+function catalogoDeSupabase(c){
+  const ej=Object.fromEntries(c.ejercicio.map(j=>[j.id_ejercicio,j]));
+  return c.error.filter(e=>e.vista_necesaria==="lateral").map(e=>{
+    const prim=c.se_corrige_con.filter(s=>s.id_error===e.id_error).sort((a,b)=>a.prioridad-b.prioridad)[0];
+    const j=prim&&ej[prim.id_ejercicio];
+    return{id:e.id_error,n:e.nombre,fase:Math.max(0,FASES.indexOf(e.fase_tiro)),comb:e.combinacion,
+      r:c.rango.filter(r=>r.id_error===e.id_error).map(r=>[r.id_variable,r.sexo,r.edad_minima??0,r.edad_maxima,r.valor_minimo,r.valor_maximo]),
+      ej:j?[j.nombre,j.descripcion||""]:null}}).filter(e=>e.r.length);
+}
+(async()=>{
+  const c=window.cargarCatalogo&&await window.cargarCatalogo();
+  if(!c)return;
+  CAT.splice(0,CAT.length,...catalogoDeSupabase(c));catOrigen="supabase";
+  if(frames.length){pintarMedidas();renotar()}
+})();
 const NIV={leve:1,moderada:2,grave:3};
+// Puntuación técnica del tiro: 100 menos 8, 15 o 25 por cada error leve, moderado o grave
+// (la misma del diagnóstico; propuesta para la demo, pendiente de validar por ref)
+const PUNTOS={leve:8,moderada:15,grave:25};
+const notaDe=cuenta=>Math.max(0,100-cuenta.reduce((s,c)=>s+PUNTOS[c.grav],0));
+let desgloseAbierto=false; // el desplegable de fallos sigue abierto o cerrado al cambiar de tiro
+// Con varios tiros, recalcular la nota de todos cuando cambian los datos del tirador o el catálogo
+let renotarT=null;
+function renotar(){clearTimeout(renotarT);renotarT=setTimeout(()=>{if(source==="video"&&tiros.length>1)diagnosticoDeTodos()},300)}
 let ultimo=null; // último análisis (medidas y errores), lo que se guarda en Progreso
 function pintarErrores(ms){
   const edad=parseInt($("#edad").value),sexo=$("#sexo").value,val={};ms.forEach(m=>val[m.id]=m);
@@ -562,19 +599,27 @@ function pintarErrores(ms){
   const txt=m=>m.u==="bool"?(m.v?"sí":"no"):fmtN(m.v,m.d)+(m.u==="°"?"°":" "+m.u);
   const zona=([,,,,mn,mx],m)=>m.u==="bool"?"que no ocurra":mn!=null?`${fmtN(mn,m.d)}${m.u==="°"?"°":" "+m.u} o más`:`${fmtN(mx,m.d)}${m.u==="°"?"°":" "+m.u} o menos`;
   // Lo que se guardará: cada error con su gravedad y el porqué (va a presenta.mensaje_feedback)
-  ultimo={ms,cuenta:cuenta.map(c=>({nombre:c.e.n,grav:c.grav,msg:c.malos.map(x=>{const m=val[x.r[0]];return`${m.n}: ${txt(m)}. Lo correcto es ${zona(x.r,m)}.`}).join(" ")}))};
+  const nota=notaDe(cuenta);
+  if(source==="video"&&tiros[tiroAct]){tiros[tiroAct].nota=nota;const b=document.querySelector(`[data-tiro="${tiroAct}"] .nota`);if(b)b.textContent=nota;const md=$("#tiros .media");if(md&&tiros.every(t=>t.nota!=null))md.textContent=Math.round(tiros.reduce((a,t)=>a+t.nota,0)/tiros.length)}
+  ultimo={nota,ms,cuenta:cuenta.map(c=>({nombre:c.e.n,grav:c.grav,msg:c.malos.map(x=>{const m=val[x.r[0]];return`${m.n}: ${txt(m)}. Lo correcto es ${zona(x.r,m)}.`}).join(" ")}))};
   pintarGuardar();
-  let h=`<div class="head"><span class="count">${cuenta.length}</span><div><h2 style="margin:0">Errores detectados</h2><p class="hint">${edad} años, ${sexo}. Solo los que se ven en el vídeo lateral.</p></div></div>`;
-  h+=cuenta.length?cuenta.map((c,i)=>`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${i===0?"1º · ":""}${c.e.n}<span class="pill ${c.grav}">${c.grav}</span></h4>
+  const clase=nota>=85?"n-ok":nota>=60?"n-warn":"n-bad";
+  let h=`<div class="head"><span class="count ${clase}" title="Puntuación técnica sobre 100">${nota}</span><div><h2 style="margin:0">Puntuación del tiro</h2><p class="hint">Sobre 100 · ${edad} años, ${sexo}. Solo cuentan los errores que se ven en el vídeo lateral.</p><p class="hint cat-origen">${catOrigen==="supabase"?"Catálogo leído de la base de datos.":"Sin conexión: se usa la copia del catálogo que lleva la página."}</p></div></div>`;
+  if(cuenta.length){
+    h+=`<details id="desglose"${desgloseAbierto?" open":""}><summary>Ver ${cuenta.length===1?"el fallo que te resta":`los ${cuenta.length} fallos que te restan`} ${100-nota} puntos</summary>
+    <p class="calc">100 ${cuenta.map(c=>`− ${PUNTOS[c.grav]} (${c.e.n})`).join(" ")} = ${nota}</p>`;
+    h+=cuenta.map((c,i)=>`<div class="err"><div class="stripe s-${c.grav}"></div><div><h4>${i===0?"1º · ":""}${c.e.n}<span class="pill ${c.grav}">${c.grav}</span><span class="resta">−${PUNTOS[c.grav]} puntos</span></h4>
     ${c.malos.map(x=>{const m=val[x.r[0]];return`<p>${m.n}: <b>${txt(m)}</b>. Lo correcto es ${zona(x.r,m)}.</p>`}).join("")}
-    <div class="ex">${c.e.ej?`<b>${c.e.ej[0]}.</b> ${c.e.ej[1]}`:"Sin ejercicio asignado todavía (pendiente de ref)."}</div></div></div>`).join("")
-    :`<p style="margin:10px 0 0">No se ve ningún error de los que se corrigen a este tirador.</p>`;
+    <div class="ex">${c.e.ej?`<b>${c.e.ej[0]}.</b> ${c.e.ej[1]}`:"Sin ejercicio asignado todavía (pendiente de ref)."}</div></div></div>`).join("");
+    h+=`<p class="hint" style="margin-top:8px">Cada error resta según su gravedad: leve 8, moderada 15, grave 25.</p></details>`;
+  }else h+=`<p style="margin:10px 0 0">No se ve ningún error de los que se corrigen a este tirador, así que no resta puntos.</p>`;
   const extra=[];
   if(tol.length)extra.push(`<li>Se ve pero no se corrige a su edad o sexo: ${tol.join(", ")}.</li>`);
   if(sinEv.length)extra.push(`<li>Sin evaluar: ${sinEv.join(", ")} (falta una medida: ángulo de salida a mano o tiro con pase).</li>`);
   extra.push(`<li>Los errores de vista frontal necesitan un segundo vídeo, de frente.</li>`);
   h+=`<ul class="side">${extra.join("")}</ul>`;
   $("#errores").innerHTML=h;
+  const d=$("#desglose");if(d)d.ontoggle=()=>{desgloseAbierto=d.open};
 }
 function recalcular(){series();eventos();pintarEventos();pintarMedidas();dibujar()}
 function prepararTodo(){cur=0;$("#seek").max=frames.length-1;$("#angbtn").disabled=false;recalcular();cur=ev.set;dibujar()}
@@ -589,7 +634,7 @@ $("#next").onclick=()=>{cur=Math.min(frames.length-1,cur+1);mostrarFrame()};
 $("#play").onclick=()=>{playing=!playing;$("#play").textContent=playing?"Pausa":"Reproducir";if(playing)tick()};
 function tick(){if(!playing)return;cur=(cur+1)%frames.length;mostrarFrame().then(()=>setTimeout(tick,1000/FPS))}
 async function mostrarFrame(){if(source==="video"&&!frames[cur]?.img){await seekTo(Math.min(frames[cur].t,video.duration-.001))}dibujar()}
-$("#est").oninput=recalcular;$("#edad").oninput=pintarMedidas;$("#sexo").onchange=pintarMedidas;$("#mano").onchange=recalcular;
+$("#est").oninput=()=>{recalcular();renotar()};$("#edad").oninput=()=>{pintarMedidas();renotar()};$("#sexo").onchange=()=>{pintarMedidas();renotar()};$("#mano").onchange=()=>{recalcular();renotar()};
 $("#chart").onclick=e=>{const r=e.currentTarget.getBoundingClientRect();const k=(e.clientX-r.left-36)/(r.width-76);cur=Math.max(0,Math.min(frames.length-1,Math.round(k*(frames.length-1))));mostrarFrame()};
 $("#angbtn").onclick=()=>{angMode=true;cv.style.cursor="crosshair";angPts=[];angRes=null;estado("Ve a un fotograma justo después de la suelta y pulsa sobre el balón.",0);$("#sbar").style.width="0";dibujar()};
 cv.addEventListener("pointerup",e=>{if(!angMode)return;e.preventDefault();const r=cv.getBoundingClientRect();
@@ -611,8 +656,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frame
 //   presenta -> cada error detectado, con su gravedad y el porqué en mensaje_feedback
 // RLS (002_seguridad.sql) hace que solo se pueda escribir en las sesiones propias.
 const cfg=window.SWISHMADE_CONFIG||{};
-const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
-const PUNTOS={leve:8,moderada:15,grave:25}; // misma puntuación técnica que el diagnóstico (propuesta para la demo)
+const sb=window.swishmadeCliente||(window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.swishmadeCliente=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null);
 let usuario=null,perfil=null,idErr=null,guardando=false;
 
 function pintarGuardar(){
@@ -648,7 +692,7 @@ async function alEntrar(){
     $("#edad").value=edad;$("#sexo").value=perfil.sexo;
     if(perfil.altura_cm)$("#est").value=Math.round(perfil.altura_cm);
     if(perfil.mano_dominante)$("#mano").value=perfil.mano_dominante;
-    if(frames.length)recalcular();
+    if(frames.length){recalcular();renotar()}
   }
   pintarGuardar();
 }
@@ -673,7 +717,7 @@ async function guardarTiros(){
     const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:miVideo.nombre||"video",estado_analisis:"completado"}).select("id_sesion").single();
     if(s.error)throw s.error;idSesion=s.data.id_sesion;
     const filas=tiros.map((t,i)=>({id_sesion:idSesion,numero_tiro:i+1,anota:t.anota==="?"?null:t.anota==="1",
-      puntuacion_tecnica:Math.max(0,100-diag[i].cuenta.reduce((s,c)=>s+PUNTOS[c.grav],0))}));
+      puntuacion_tecnica:diag[i].nota}));
     const t=await sb.from("tiro").insert(filas).select("id_tiro,numero_tiro");
     if(t.error)throw t.error;
     const idDe=Object.fromEntries(t.data.map(r=>[r.numero_tiro,r.id_tiro]));

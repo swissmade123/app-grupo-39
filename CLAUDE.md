@@ -36,7 +36,8 @@ Normas para trabajar en este repositorio con Claude Code.
 - Claude no fusiona PRs: avisa y el grupo fusiona tras revisarlo.
 
 ## Cosas a tener en cuenta
-- El catálogo de errores está copiado en `public/prototipo/diagnostico.html` y `public/prototipo/analizador.html`. Si cambian rangos, cambiarlo en los dos (y en una migración) hasta que lean de Supabase.
+- El catálogo (error, rango, ejercicio, se_corrige_con) lo leen de Supabase `diagnostico.html` y `analizador.html` al abrirse, con `public/prototipo/catalogo.js`. Supabase es la fuente: un cambio de rangos es una migración nueva. Las páginas llevan una copia solo de respaldo para cuando no hay conexión (y lo dicen en pantalla); conviene actualizarla también, pero ya no decide nada si hay conexión.
+- Lo que aún NO está en la base de datos: el paso de gravedad de cada variable (`PASO` / `VARIABLE.paso`), la puntuación técnica (100 − 8/15/25) y las etiquetas de pantalla de las variables.
 - Las sesiones se guardan desde `public/prototipo/analizador.html` (botón "Guardar"): cada vídeo = 1 sesión; el analizador busca los tiros del vídeo (muñeca por encima de la nariz, hasta 2 min) y cada uno es un `tiro`; `ruta_video_lateral` = nombre del archivo (el vídeo no se sube). `progreso.html` las lee con cuentas de Supabase Auth; ya no hay entrada manual de sesiones (las antiguas llevan `ruta_video_lateral = 'manual: sin vídeo'`). Las prácticas sí se apuntan a mano en Progreso.
-- El catálogo de errores del analizador (`CAT`) sigue copiado en el HTML; los ids de error se leen de Supabase por nombre, así que los nombres deben coincidir con la tabla `error`.
+- Las medidas del analizador usan los `id_variable` fijos de `003_catalogo.sql`; una variable nueva necesita su cálculo en el analizador y su campo en `VARIABLE` del diagnóstico.
 - En Supabase > Authentication > URL Configuration, la Site URL debe ser la web publicada; si no, el correo de confirmación lleva a `localhost`.
