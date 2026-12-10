@@ -291,7 +291,7 @@ const cargarBalon=()=>tarea("balon","Cargando el detector de balón (unos 5 MB)�
 const cargarManos=()=>tarea("manos","Cargando el modelo de manos (unos 8 MB)…",async()=>{
   const {HandLandmarker}=await vision();
   return HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetBuffer:await bajar("hand_landmarker.wasm"),delegate:"CPU"},
-    runningMode:"IMAGE",numHands:2,minHandDetectionConfidence:.3,minHandPresenceConfidence:.3})});
+    runningMode:"IMAGE",numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5})});
 window.cargarModelo=cargarModelo;
 function estado(txt,p){$("#status").classList.toggle("abajo",angMode);$("#status").hidden=!txt;$("#stxt").textContent=txt||"";$("#sbar").style.width=((p||0)*100)+"%"}
 const seekTo=t=>new Promise(r=>{const h=()=>{video.removeEventListener("seeked",h);r()};video.addEventListener("seeked",h);video.currentTime=t});
@@ -340,23 +340,21 @@ async function medirFps(){
 }
 
 // Manos: el modelo de manos funciona mal si la mano ocupa pocos píxeles, así que se recorta
-// un cuadrado alrededor de las dos muñecas (con el balón dentro) y se amplía a 256 x 256.
-const lienzoMano=document.createElement("canvas");lienzoMano.width=lienzoMano.height=256;
-async function detectarManos(fr,aviso){
-  const hl=await cargarManos(),c=lienzoMano.getContext("2d",{willReadFrequently:true});
-  for(let i=0;i<fr.length;i++){
-    const f=fr[i];f.hands=[];if(f.hueco||!f.lm)continue;
-    const antes=video.currentTime;await seekTo(Math.min(f.t,video.duration-.001));if(Math.abs(video.currentTime-antes)>1e-3)await cuadroListo();
-    const lm=f.lm,a=lm[15],b=lm[16],cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
-    const tronco=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
-    const s=Math.max(1.2*tronco,1.6*Math.hypot(a.x-b.x,a.y-b.y),64),x0=cx-s/2,y0=cy-s/2,k=256/s;
-    const sx=Math.max(0,x0),sy=Math.max(0,y0),sw=Math.min(W,x0+s)-sx,sh=Math.min(H,y0+s)-sy; // sin salirse del vídeo (Safari)
-    c.fillStyle="#000";c.fillRect(0,0,256,256);
-    if(sw>1&&sh>1)c.drawImage(video,sx,sy,sw,sh,(sx-x0)*k,(sy-y0)*k,sw*k,sh*k);
-    const r=hl.detect(lienzoMano);
-    f.hands=(r.landmarks||[]).map((h,j)=>({p:h.map(q=>({x:x0+q.x*s,y:y0+q.y*s})),w:r.worldLandmarks?.[j]||null}));
-    if(i%4===0)estado(`${aviso}: manos, fotograma ${i+1} de ${fr.length}…`,i/fr.length);
-  }
+// un cuadrado alrededor de las dos muñecas de una persona (con el balón dentro) y se amplía.
+// Se hace en la misma pasada que la pose, con el MISMO fotograma ya pintado: si se vuelve a
+// saltar en el vídeo después, Safari puede dar un fotograma distinto y las manos no cuadran.
+const LADO_MANO=320,lienzoMano=document.createElement("canvas");lienzoMano.width=lienzoMano.height=LADO_MANO;
+let detManos=null;
+function manosDe(lm){
+  const c=lienzoMano.getContext("2d",{willReadFrequently:true});
+  const a=lm[15],b=lm[16],cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
+  const tronco=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
+  const s=Math.max(1.2*tronco,1.6*Math.hypot(a.x-b.x,a.y-b.y),64),x0=cx-s/2,y0=cy-s/2,k=LADO_MANO/s;
+  const sx=Math.max(0,x0),sy=Math.max(0,y0),sw=Math.min(W,x0+s)-sx,sh=Math.min(H,y0+s)-sy; // sin salirse del vídeo (Safari)
+  c.fillStyle="#000";c.fillRect(0,0,LADO_MANO,LADO_MANO);
+  if(sw>1&&sh>1)c.drawImage(video,sx,sy,sw,sh,(sx-x0)*k,(sy-y0)*k,sw*k,sh*k);
+  const r=detManos.detect(lienzoMano);
+  return(r.landmarks||[]).map((h,j)=>({p:h.map(q=>({x:x0+q.x*s,y:y0+q.y*s})),w:r.worldLandmarks?.[j]||null}));
 }
 
 // Imagen del fotograma actual del vídeo, en JPEG pequeño (unos 20 kB). Así, al avanzar
@@ -434,7 +432,7 @@ async function analizarVideo(file){
     // Rápido: modelo lite y 30 fotogramas por segundo. Preciso: modelo full, todos los fotogramas del archivo y manos.
     landmarker=await cargarModelo(preciso);
     try{detBalon=await cargarBalon()}catch(e){detBalon=null;console.warn("Sin detector de balón",e)}
-    if(preciso)await cargarManos();
+    detManos=preciso?await cargarManos():null;
   }catch(e){estado("No se ha podido cargar el modelo de pose en este navegador. Prueba el ejemplo sintético para ver el análisis.",0);console.error(e);return}
   const fpsArchivo=preciso?await medirFps():FPS;   // fotogramas que se analizan por segundo de vídeo
   const fpsR=fpsArchivo*lento;                     // fotogramas por segundo real del tiro
@@ -449,15 +447,17 @@ async function analizarVideo(file){
     const crudo=[];
     for(let n=0,t=v.ini;t<=v.fin+1e-6;t=v.ini+(++n)/fpsArchivo){
       const d=await detectar(t+.25/fpsArchivo,true); // un poco dentro del fotograma, no en el borde entre dos
-      crudo.push({t,poses:d.poses,balls:d.balls,img:await foto()});
+      // manos de cada persona del fotograma (luego se queda solo la del tirador)
+      const manos=preciso&&detManos?d.poses.map(manosDe):null;
+      crudo.push({t,poses:d.poses,balls:d.balls,manos,img:await foto()});
       if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}${preciso?` a ${fpsR} fps reales`:""}: fotograma ${hechos} de ${total}…`,.4+.5*hechos/total)}
     let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
     if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
     const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
-    fr.forEach((f,i)=>{f.img=crudo[i].img;f.balls=crudo[i].balls});
+    fr.forEach((f,i)=>{f.img=crudo[i].img;f.balls=crudo[i].balls;
+      if(crudo[i].manos)f.hands=f.lm?crudo[i].manos[crudo[i].poses.indexOf(f.lm)]||[]:[]});
     if(fr.filter(f=>f.lm).length<fr.length*.35)continue; // el tirador casi no se ve en su propio tiro: se descarta
     frames=fr;FPSR=fpsR;rellenarHuecos();suavizar();
-    if(preciso)await detectarManos(fr,`Tiro ${tiros.length+1}`);
     tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",fpsR,lento,preciso});
   }
   estado("");
@@ -619,7 +619,7 @@ function asignarManos(f){
   if(!f.hands)return null;const o={tiro:null,guia:null},lib=[...f.hands];
   for(const[k,j]of[["tiro",L.wr[S.arm]],["guia",L.wr[1-S.arm]]]){let b=-1,dm=Infinity;
     lib.forEach((m,x)=>{if(!m)return;const d=Math.hypot(m.p[0].x-f.lm[j].x,m.p[0].y-f.lm[j].y);if(d<dm){dm=d;b=x}});
-    if(b>=0&&dm<.15*S.estPx){o[k]=lib[b];lib[b]=null}}
+    if(b>=0&&dm<.07*S.estPx){o[k]=lib[b];lib[b]=null}}  // a menos de unos 12 cm de la muñeca de la pose; si no, no es esa mano
   return o;
 }
 function medidasManos(){
