@@ -9,41 +9,52 @@
   @media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#f0f0f0;--muted:#a0a0a0;--card:#1e1e1e;--line:#333;--accent:#f08a3e;--ok:#5cc08a;--warn:#e0a040}}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
-  main{max-width:880px;margin:0 auto;padding:32px 16px}
-  h1{margin:0;font-size:2rem}h1 span{color:var(--accent)}
-  .lead{color:var(--muted);margin:.25rem 0 2rem}
-  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-  a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;color:inherit;text-decoration:none}
-  a.card:hover{border-color:var(--accent)}
-  a.card h2{margin:0 0 .4rem;font-size:1.1rem}
-  a.card p{margin:0;color:var(--muted);font-size:.95rem}
-  #estado{margin-top:2rem;padding:12px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:.95rem}
+  main{max-width:720px;margin:0 auto;padding:40px 16px}
+  h1{margin:0;font-size:2.2rem}h1 span{color:var(--accent)}
+  .lead{color:var(--muted);margin:.4rem 0 2rem;font-size:1.05rem}
+  .acciones{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  a.boton{display:block;border-radius:14px;padding:22px 20px;text-decoration:none;border:1px solid var(--line);background:var(--card);color:inherit}
+  a.boton:hover{border-color:var(--accent)}
+  a.boton.principal{background:var(--accent);border-color:var(--accent);color:#fff}
+  a.boton.principal:hover{filter:brightness(1.08)}
+  a.boton b{display:block;font-size:1.25rem;margin-bottom:.2rem}
+  a.boton span{font-size:.95rem;opacity:.85}
+  h2{font-size:1rem;margin:2.2rem 0 .8rem;color:var(--muted);font-weight:600}
+  ol.pasos{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+  ol.pasos li{display:flex;gap:12px;align-items:flex-start}
+  ol.pasos li i{flex:none;width:28px;height:28px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-style:normal;font-weight:700;color:var(--accent)}
+  footer{margin-top:2.5rem;color:var(--muted);font-size:.8rem;border-top:1px solid var(--line);padding-top:12px}
+  footer p{margin:.2rem 0}
   .ok{color:var(--ok)}.warn{color:var(--warn)}
-  footer{margin-top:2rem;color:var(--muted);font-size:.85rem}
 </style>
 </head>
 <body>
 <main>
   <h1>Swish<span>Made</span></h1>
-  <p class="lead">Analiza la biomecánica de tu tiro de baloncesto y recibe feedback: errores, ejercicios y progreso.</p>
+  <p class="lead">Grábate tirando, y la app mide tu tiro, te dice qué fallos tienes y qué ejercicios hacer.</p>
 
-  <div class="grid">
-    <a class="card" href="prototipo/analizador.html">
-      <h2>1. Analizador de vídeo</h2>
-      <p>Sube un vídeo lateral de tu tiro. La app detecta tu postura, mide ángulos y tiempos, detecta errores y guarda el tiro en tu progreso.</p>
+  <div class="acciones">
+    <a class="boton principal" href="prototipo/analizador.html">
+      <b>Analizar mi tiro</b>
+      <span>Sube un vídeo grabado de lado.</span>
     </a>
-    <a class="card" href="prototipo/diagnostico.html">
-      <h2>2. Diagnóstico del tiro</h2>
-      <p>Con tus medidas, edad y sexo, aplica el catálogo de errores y te recomienda ejercicios.</p>
-    </a>
-    <a class="card" href="prototipo/progreso.html">
-      <h2>3. Progreso del tirador</h2>
-      <p>Sesiones, prácticas y evolución de tus medidas. Entra con tu cuenta y se guardan en Supabase.</p>
+    <a class="boton" href="prototipo/progreso.html">
+      <b>Mi progreso</b>
+      <span>Tus sesiones, prácticas y evolución.</span>
     </a>
   </div>
 
-  <div id="estado">Comprobando la conexión con la base de datos…</div>
-  <footer>Prototipo de un proyecto de estudiantes. Los umbrales de los errores deben validarlos un entrenador.</footer>
+  <h2>Cómo funciona</h2>
+  <ol class="pasos">
+    <li><i>1</i><div><b>Grábate de lado</b>, con el cuerpo entero y el balón dentro del vídeo. Dentro del analizador tienes una guía de grabación.</div></li>
+    <li><i>2</i><div><b>Sube el vídeo</b>. La app encuentra cada tiro y mide ángulos, alturas y tiempos.</div></li>
+    <li><i>3</i><div><b>Mira tus fallos y ejercicios</b>. Si entras con tu cuenta, el tiro se guarda en tu progreso.</div></li>
+  </ol>
+
+  <footer>
+    <p>Prototipo de un proyecto de estudiantes. Los umbrales de los errores deben validarlos un entrenador.</p>
+    <p id="estado">Comprobando la conexión con la base de datos…</p>
+  </footer>
 </main>
 
 <script>

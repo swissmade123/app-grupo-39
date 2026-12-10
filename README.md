@@ -22,7 +22,7 @@ public/                    Lo que se publica en la web (y nada más)
   404.html                 Página de "no encontrada"
   prototipo/
     analizador.html        Analizador de vídeo (vista lateral; análisis rápido o preciso)
-    diagnostico.html       Diagnóstico: aplica el catálogo de errores y recomienda ejercicios
+    diagnostico.html       Diagnóstico a mano (sin enlace en la portada): herramienta del grupo para probar umbrales y los fallos frontales
     catalogo.js            Lee el catálogo de errores, rangos y ejercicios de Supabase (lo usan diagnóstico y analizador)
     progreso.html          Progreso del tirador: cuentas (Supabase Auth) y datos en sesion/tiro/medicion/presenta/practica
     mp/                    Modelos y librería de MediaPipe servidos desde aquí
