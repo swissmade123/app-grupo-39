@@ -181,7 +181,7 @@ const ERROR=[
  {id:5,nombre:"Pausa en cadena (hitch)",descripcion:"El balón llega al set point pero la cadera se para o se retrasa más de 0,2 s.",fase:"Set point",segmento:"Cadera",vista:"lateral",pase:false,combina:"todas"},
  {id:6,nombre:"Arco plano",descripcion:"El balón sale con poco ángulo o el codo acaba por debajo de los ojos.",fase:"Suelta",segmento:"Brazo de tiro",vista:"lateral",pase:false,combina:"alguna"},
  {id:7,nombre:"Preparación lenta",descripcion:"Recibe erguido y baja (dip) cuando ya tiene el balón.",fase:"Preparación",segmento:"Piernas",vista:"lateral",pase:true,combina:"todas"},
- {id:8,nombre:"Falso two-motion",descripcion:"Suspensión larga: suelta en el ápice o bajando y el tiro se queda corto.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
+ {id:8,nombre:"Falso two-motion",descripcion:"Suspensión larga: suelta ya bajando, después del ápice, y el tiro se queda corto.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
  {id:9,nombre:"Late release (caída)",descripcion:"Suelta cuando el cuerpo ya está cayendo.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
  {id:10,nombre:"Tensión de hombro",descripcion:"Fuerza el codo a 90° vertical y tensa cuello y hombro, contra el valgo natural.",fase:"Set point",segmento:"Hombro y codo",vista:"frontal",pase:false,combina:"todas"},
  {id:11,nombre:"Catapulta",descripcion:"El balón pasa por detrás de la frente antes de lanzar.",fase:"Set point",segmento:"Brazos",vista:"lateral",pase:false,combina:"todas"},
@@ -197,10 +197,10 @@ const RANGO=[
  R(3,5,null,6,null,null,30),
  R(4,6,null,12,16,0,0), R(4,7,null,12,16,0,0),
  R(5,8,null,6,null,null,.2),
- R(6,9,null,6,null,42,null), R(6,10,null,6,null,0,0),
+ R(6,9,null,6,null,45,null), R(6,10,null,6,null,0,0),
  R(7,11,null,12,null,0,0),
- R(8,12,"femenino",12,null,.05,null,true),
- R(9,12,"masculino",12,null,.05,null,true),
+ R(8,12,"femenino",12,null,0,null,true),
+ R(9,12,"masculino",12,null,0,null,true),
  R(10,13,null,6,null,5,null,true),
  R(11,14,null,6,null,0,0),
  R(12,2,null,6,null,null,150),
@@ -363,7 +363,7 @@ $("#como").innerHTML=`<h2>Cómo decide</h2>
 </ul>
 <h3>Lo que tiene que validar ref <span class="flag">pendiente</span></h3>
 <ul>
-<li>Umbrales que no venían en su tabla y he puesto yo: tensión de hombro si el codo se abre menos de 5°; suelta al menos 0,05 s antes del ápice; suelta baja por debajo de 1,20 × estatura (cifra aproximada de memoria).</li>
+<li>Umbrales que no venían en su tabla y he puesto yo: tensión de hombro si el codo se abre menos de 5°; suelta baja por debajo de 1,20 × estatura (orientativo). Revisados con estudios (migración 004): ángulo de salida mínimo 45° (estudios: 49-55°) y error de suelta solo si llega después del ápice (soltar en el ápice es normal).</li>
 <li>Tiro desde cadera exige las dos cosas (balón bajo el ombligo y rodilla por encima de 150°). Si con una basta, se cambia a "alguna".</li>
 <li>Los escalones de gravedad (por ejemplo, 10° de rodilla por nivel) y la puntuación técnica (100 menos 8, 15 o 25 por error) son una propuesta para la demo.</li>
 <li>Ordenar de las piernas a la mano sigue la idea de cadena cinética: corregir primero la base. Conviene que lo confirme como entrenador.</li>
