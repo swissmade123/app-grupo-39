@@ -36,10 +36,6 @@ nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
 nav.tabs button{font:600 .95rem var(--body);border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:6px;cursor:pointer}
 nav.tabs button[aria-selected="true"]{background:var(--court);color:var(--bg);border-color:var(--court)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
-.presets .lbl{font-size:.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700}
-.presets button{font:600 .9rem var(--body);background:var(--surface);border:1px dashed var(--muted);color:var(--ink);padding:6px 12px;border-radius:20px;cursor:pointer}
-.presets button.on{border-style:solid;border-color:var(--accent);color:var(--accent)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
 @media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
@@ -108,8 +104,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:now
   </header>
 
   <section id="v-diagnostico">
-    <div class="presets" id="presets"><span class="lbl">Tiradores de ejemplo</span></div>
-    <div class="grid">
+    <div class="grid" style="margin-top:16px">
       <div class="panel">
         <h2>Tirador y vídeo</h2>
         <p class="hint">En la app real esto sale de USUARIO y SESIÓN, y las medidas las calcula el análisis del vídeo. Aquí las metéis a mano para probar las reglas.</p>
@@ -228,14 +223,6 @@ const SE_CORRIGE_CON=[[1,1],[2,2],[3,3],[4,4],[5,5],[6,6],[7,7],[8,8],[9,9],[10,
 const V=id=>VARIABLE.find(v=>v.id===id), E=id=>ERROR.find(e=>e.id===id), J=id=>EJERCICIO.find(j=>j.id===id);
 const DEF={1:8,2:125,3:false,4:false,5:8,6:false,7:false,8:.08,9:48,10:false,11:false,12:.08,13:10,14:false,15:false,16:1.32};
 
-// ===== Ejemplos =====
-function nacPorEdad(a){const d=new Date();d.setFullYear(d.getFullYear()-a);d.setMonth(d.getMonth()-3);return d.toISOString().slice(0,10)}
-const PRESETS=[
- {n:"Lucía, 10 años",edad:10,sexo:"femenino",frontal:true,pase:false,m:{1:-12,2:158,14:true,6:true}},
- {n:"Marcos, 15 años",edad:15,sexo:"masculino",frontal:true,pase:true,m:{8:.34,6:true,16:1.12,11:true}},
- {n:"Ana, 24 años",edad:24,sexo:"femenino",frontal:true,pase:false,m:{13:2,12:0,16:1.1,9:44}},
- {n:"Javier, 31 años",edad:31,sexo:"masculino",frontal:false,pase:false,m:{2:162,9:38,12:-.06,15:true}},
-];
 let medidas={...DEF};
 
 const $=s=>document.querySelector(s);
@@ -373,19 +360,15 @@ $("#como").innerHTML=`<h2>Cómo decide</h2>
 </ul>`;
 
 // ===== Arranque =====
-function cargar(p,btn){
-  medidas={...DEF,...p.m};$("#nac").value=nacPorEdad(p.edad);$("#sexo").value=p.sexo;$("#frontal").checked=p.frontal;$("#pase").checked=p.pase;
-  document.querySelectorAll(".presets button").forEach(b=>b.classList.toggle("on",b===btn));
-  pintarMedidas();diagnosticar();
-}
-PRESETS.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.n;b.id="preset"+i;b.onclick=()=>cargar(p,b);$("#presets").appendChild(b)});
+// Sin tiradores de ejemplo: se empieza con medidas dentro de la zona correcta y la fecha vacía
+function arrancar(){medidas={...DEF};pintarMedidas();diagnosticar()}
 ["#nac","#sexo","#mano"].forEach(s=>$(s).addEventListener("input",diagnosticar));
 ["#frontal","#pase"].forEach(s=>$(s).addEventListener("change",()=>{pintarMedidas();diagnosticar()}));
 function vista(v){["diagnostico","catalogo","como-decide"].forEach(x=>{$("#v-"+x).hidden=x!==v});document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v))}
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{vista(b.dataset.v);try{history.replaceState(null,"","#"+b.dataset.v)}catch(e){location.hash=b.dataset.v}});
 addEventListener("hashchange",()=>vista(location.hash.slice(1)||"diagnostico"));
 pintarCatalogo();
-cargar(PRESETS[0],$("#preset0"));
+arrancar();
 // Catálogo de Supabase: si se lee bien, sustituye a la copia y se repinta todo
 (async()=>{
   const c=window.cargarCatalogo&&await window.cargarCatalogo();

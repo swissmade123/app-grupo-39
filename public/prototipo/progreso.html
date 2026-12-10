@@ -100,10 +100,6 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
       <h1>Progreso <span>del tirador</span></h1>
       <p class="sub">Prototipo 3 de la app. Junta las sesiones y las prácticas de una persona para ver si su tiro mejora: puntuación, acierto, qué errores desaparecen y cómo cambia cada medida.</p>
     </div>
-    <div class="seg" role="group" aria-label="Qué datos ver">
-      <button id="b-ej" aria-pressed="true">Ejemplo: Javier, 31 años</button>
-      <button id="b-mio" aria-pressed="false">Mis datos</button>
-    </div>
     <div class="cuenta" id="cuenta"><a href="../index.html">← Portada</a></div>
   </header>
 
@@ -138,6 +134,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
     <div class="btns"><button class="btn" type="submit">Guardar perfil</button><button class="btn ghost" type="button" id="u-cancelar" hidden>Cancelar</button></div>
     <div class="msg" id="u-msg" role="status"></div>
   </form>
+  <div id="datos" style="display:flex;flex-direction:column;gap:18px">
   <div class="tiles" id="tiles"></div>
   <div class="insight" id="insight" hidden></div>
 
@@ -199,6 +196,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
     <summary>Tabla de datos de las gráficas</summary>
     <div class="tblwrap" id="datatable" style="margin-top:10px"></div>
   </details>
+  </div>
 </div>
 
 <script src="../config.js"></script>
@@ -206,7 +204,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
 <script>
 // ===== Catálogo =====
 // Nombres de los errores y su ejercicio, tal como están en "Diagnóstico del tiro"
-// y en supabase/migraciones/003_catalogo.sql. El ejemplo de Javier usa esta copia;
+// y en supabase/migraciones/003_catalogo.sql. Es solo la copia de respaldo:
 // con cuenta, los ids y los ejercicios se leen de Supabase (tablas error,
 // ejercicio, se_corrige_con y variable), así que manda lo que haya en la base de datos.
 let ERRORES=["Tiro desde cadera","Tiro a dos manos","Torsión de tronco","Thumb flick","Pausa en cadena (hitch)","Arco plano","Preparación lenta","Falso two-motion","Late release (caída)","Tensión de hombro","Catapulta","Tiro de brazos","Rotación exterior de muñeca","Suelta baja"];
@@ -216,7 +214,7 @@ const VARS=[ // medida guardada en la sesión, con su zona correcta (RANGO). bd 
  {k:"salida",bd:"angulo_salida_balon",n:"Ángulo de salida del balón",u:"°",min:30,max:60,ticks:[30,40,50,60],zona:[45,null]},
  {k:"apice",bd:"suelta_antes_apice",n:"Suelta antes del ápice del salto",u:" s",min:-.1,max:.15,ticks:[-.1,-.05,0,.05,.1,.15],zona:[0,null],d:2},
 ];
-// "zona" de arriba es solo la copia de respaldo (la del ejemplo de Javier, 31 años, hombre).
+// "zona" de arriba es solo la copia de respaldo (la de un adulto, por si no se puede leer el catálogo).
 // Con cuenta, la zona correcta se calcula con los RANGO de Supabase que tocan a la edad y el sexo
 // del perfil: así no se queda atrás cuando cambia un umbral (antes estaba escrita aquí y no se
 // actualizó con la migración 004). Si dos errores usan la misma medida, vale la zona común.
@@ -246,27 +244,10 @@ function etiquetas(S){
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fechaLocal=ts=>{const d=new Date(ts),z=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
 
-// ===== Ejemplo (tirador ficticio, va dentro de la página: no toca la base de datos) =====
-const EJEMPLO={
- sesiones:[
-  {id:"e1",fecha:"2026-09-07",tiros:20,anotados:6,puntuacion:37,errores:{"Tiro de brazos":"grave","Arco plano":"moderada","Late release (caída)":"moderada","Thumb flick":"leve"},medidas:{rodilla:162,salida:38,apice:-0.04}},
-  {id:"e2",fecha:"2026-09-21",tiros:20,anotados:7,puntuacion:44,errores:{"Tiro de brazos":"grave","Arco plano":"moderada","Late release (caída)":"leve","Thumb flick":"leve"},medidas:{rodilla:158,salida:39,apice:-0.01}},
-  {id:"e3",fecha:"2026-10-05",tiros:25,anotados:10,puntuacion:62,errores:{"Tiro de brazos":"moderada","Arco plano":"leve","Late release (caída)":"leve"},medidas:{rodilla:153,salida:41,apice:-0.02}},
-  {id:"e4",fecha:"2026-10-19",tiros:25,anotados:11,puntuacion:77,errores:{"Tiro de brazos":"moderada","Arco plano":"leve"},medidas:{rodilla:151,salida:41,apice:0.05}},
-  {id:"e5",fecha:"2026-11-02",tiros:30,anotados:15,puntuacion:84,errores:{"Tiro de brazos":"leve","Arco plano":"leve"},medidas:{rodilla:148,salida:42,apice:0.06}},
-  {id:"e6",fecha:"2026-11-16",tiros:30,anotados:16,puntuacion:92,errores:{"Tiro de brazos":"leve"},medidas:{rodilla:146,salida:46,apice:0.07}}],
- practicas:[
-  ["2026-09-10","Sentadilla a tiro",30],["2026-09-14","Tiro por encima de red o escoba",40],["2026-09-25","Sentadilla a tiro",30],["2026-09-28","Tiro rápido ascendente",25],
-  ["2026-10-08","Sentadilla a tiro",40],["2026-10-12","Tiro por encima de red o escoba",40],["2026-10-23","Sentadilla a tiro",40],["2026-10-27","Shadow shooting con moneda",50,false],
-  ["2026-11-05","Sentadilla a tiro",50],["2026-11-09","Tiro por encima de red o escoba",50],["2026-11-20","Sentadilla a tiro",50]
- ].map(([fecha,ejercicio,repeticiones,completado=true],i)=>({id:"ep"+i,fecha,ejercicio,repeticiones,completado}))
-};
-
-EJEMPLO.sesiones.forEach(s=>s.conAnota=s.tiros); // en el ejemplo se sabe de todos los tiros si entraron
 
 // ===== Estado =====
 // paso (solo en "Mis datos"): sin-conexion | acceso | perfil | cargando | listo
-let modo="ejemplo", paso="acceso", usuario=null, datos=EJEMPLO;
+let modo="mio", paso="acceso", usuario=null, datos={sesiones:[],practicas:[]}; // solo datos reales: no hay ejemplo
 let perfil=null, editandoPerfil=false; // perfil = fila de la tabla usuario
 let cat=null; // catálogo leído de Supabase: ids <-> nombres
 const ses=()=>datos.sesiones.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha));
@@ -315,9 +296,8 @@ function pintar(){
   $("#forms").hidden=!listo;
   $("#f-acceso").hidden=!(modo==="mio"&&paso==="acceso");
   $("#f-perfil").hidden=!(modo==="mio"&&(paso==="perfil"||(paso==="listo"&&editandoPerfil)));
-  $("#banner").innerHTML=modo==="ejemplo"
-    ?"Datos de ejemplo de un tirador ficticio (Javier, 31 años). Pulsa <b>Mis datos</b> para entrar con tu cuenta y apuntar tus propias sesiones y prácticas."
-    :paso==="sin-conexion"?"No se puede conectar con la base de datos (Supabase). Comprueba la conexión y recarga la página. Mientras tanto puedes ver el ejemplo."
+  $("#datos").hidden=!listo;
+  $("#banner").innerHTML=paso==="sin-conexion"?"No se puede conectar con la base de datos (Supabase). Comprueba la conexión y recarga la página."
     :paso==="cargando"?"Cargando tus datos…"
     :paso==="acceso"?"Para ver y guardar tus datos tienes que entrar con tu cuenta."
     :paso==="perfil"?"Cuenta creada. Falta tu perfil para empezar."
@@ -416,7 +396,6 @@ async function cargarMisDatos(){
         .eq("id_usuario",usuario.id).order("fecha_hora"),
       sb.from("practica").select("id_practica,id_ejercicio,fecha,repeticiones_hechas,completado").eq("id_usuario",usuario.id).order("fecha",{ascending:false})]);
     if(s.error)throw s.error;if(q.error)throw q.error;
-    if(modo!=="mio")return; // la persona ha vuelto al ejemplo mientras cargaba
     datos={sesiones:s.data.map(resumirSesion),
       practicas:q.data.map(r=>({id:"p"+r.id_practica,fecha:r.fecha,ejercicio:cat.nomEj[r.id_ejercicio]||"¿?",repeticiones:r.repeticiones_hechas??0,completado:r.completado}))};
     paso="listo";pintar();
@@ -435,14 +414,12 @@ async function borrar(id,btn){
   cargarMisDatos();
 }
 
-function setModo(m){modo=m;$("#b-ej").setAttribute("aria-pressed",m==="ejemplo");$("#b-mio").setAttribute("aria-pressed",m==="mio");
-  if(m==="ejemplo"){datos=EJEMPLO;pintar();return}
+function setModo(m){modo=m;
   datos={sesiones:[],practicas:[]};
   if(!sb){paso="sin-conexion";pintar();return}
   if(!usuario){paso="acceso";pintar();return}
   cargarMisDatos();
 }
-$("#b-ej").onclick=()=>setModo("ejemplo");$("#b-mio").onclick=()=>setModo("mio");
 $("#var").innerHTML=VARS.map(v=>`<option value="${v.k}">${v.n}</option>`).join("");$("#var").onchange=pintar;
 
 // ===== Cuenta (Supabase Auth: correo y contraseña) =====
@@ -450,7 +427,7 @@ function pintarCuenta(nombre){
   const portada='<a href="../index.html">← Portada</a>';
   $("#cuenta").innerHTML=usuario?`<span>${esc(nombre||usuario.email)}</span>${perfil?'<button class="btn ghost small" id="editar" type="button">Mi perfil</button>':""}<button class="btn ghost small" id="salir" type="button">Salir</button>${portada}`:portada;
   if(usuario)$("#salir").onclick=async()=>{await sb.auth.signOut()};
-  if($("#editar"))$("#editar").onclick=()=>{if(modo!=="mio")setModo("mio");editandoPerfil=true;pintarPerfil();pintar();$("#f-perfil").scrollIntoView({behavior:"smooth"})};
+  if($("#editar"))$("#editar").onclick=()=>{editandoPerfil=true;pintarPerfil();pintar();$("#f-perfil").scrollIntoView({behavior:"smooth"})};
 }
 const TRAD={"Invalid login credentials":"Correo o contraseña incorrectos.","Email not confirmed":"Todavía no has confirmado el correo. Mira tu bandeja de entrada (y el spam).",
   "User already registered":"Ya hay una cuenta con ese correo. Pulsa Entrar.","Password should be at least 6 characters.":"La contraseña tiene que tener al menos 6 caracteres."};
@@ -493,7 +470,7 @@ if(sb)sb.auth.onAuthStateChange((evento,sesion)=>{
   // Supabase recomienda no llamar a la base de datos dentro de este aviso: se hace en el siguiente ciclo.
   setTimeout(()=>{
     pintarCuenta();
-    if(evento==="INITIAL_SESSION"&&usuario)setModo("mio"); // con la sesión ya iniciada, se abre con tus datos (no con el ejemplo)
+    if(evento==="INITIAL_SESSION"&&usuario)setModo("mio"); // con la sesión ya iniciada, se abre con tus datos
     else if(modo==="mio"&&antes!==usuario?.id)setModo("mio");             // acaba de entrar o de salir
   },0);
 });
@@ -513,7 +490,7 @@ $("#f-pra").onsubmit=async e=>{e.preventDefault();$("#p-msg").textContent="Guard
 };
 
 // ===== Arranque =====
-setModo("ejemplo");
+setModo("mio");
 if(errorDelCorreo){ // se ha abierto un enlace del correo que ya no vale
   history.replaceState(null,"",location.pathname);setModo("mio");
   $("#a-msg").textContent=errorDelCorreo==="otp_expired"
