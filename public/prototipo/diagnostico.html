@@ -267,14 +267,16 @@ function pintarMedidas(){
 const NIVEL={leve:1,moderada:2,grave:3};
 function evaluarRango(r,valor){
   const v=V(r.id_variable);
-  if(v.tipo==="bool"){return valor?{fuera:true,grav:"moderada"}:{fuera:false}}
+  // sí/no: 1 = sí, 0 = no, comparado con el rango como cualquier número (antes "sí" era siempre el error)
+  if(v.tipo==="bool"){const x=valor?1:0,ok=(r.vmin==null||x>=r.vmin)&&(r.vmax==null||x<=r.vmax);return ok?{fuera:false}:{fuera:true,grav:"moderada"}}
+  if(valor==null||!Number.isFinite(valor))return{fuera:false,falta:true}; // campo vacío: no se puede evaluar
   let exceso=0;
   if(r.vmin!=null&&valor<r.vmin)exceso=r.vmin-valor;
   if(r.vmax!=null&&valor>r.vmax)exceso=valor-r.vmax;
   if(exceso<=0)return{fuera:false};
   return{fuera:true,grav:exceso<=v.paso?"leve":exceso<=2*v.paso?"moderada":"grave"};
 }
-function zona(r){const v=V(r.id_variable);if(v.tipo==="bool")return"que no ocurra";
+function zona(r){const v=V(r.id_variable);if(v.tipo==="bool")return r.vmax===0?"que no ocurra":"que ocurra";
   if(r.vmin!=null&&r.vmax!=null)return`entre ${fmt(r.vmin,v.unidad)} y ${fmt(r.vmax,v.unidad)}`;
   return r.vmin!=null?`${fmt(r.vmin,v.unidad)} o más`:`${fmt(r.vmax,v.unidad)} o menos`}
 
@@ -299,7 +301,8 @@ function diagnosticar(){
     const res=mios.map(r=>({r,valor:medidas[r.id_variable],...evaluarRango(r,medidas[r.id_variable])}));
     const malas=res.filter(x=>x.fuera);
     const hay=e.combina==="todas"?malas.length===res.length:malas.length>0;
-    if(!hay)return;
+    const faltan=res.filter(x=>x.falta);
+    if(!hay){if(faltan.length)noEval.push({e,motivo:"falta la medida: "+faltan.map(x=>V(x.r.id_variable).et.toLowerCase()).join("; ")});return}
     const grav=malas.reduce((g,x)=>NIVEL[x.grav]>NIVEL[g]?x.grav:g,"leve");
     const ej=SE_CORRIGE_CON.filter(s=>s.id_error===e.id).sort((a,b)=>a.prioridad-b.prioridad).map(s=>J(s.id_ejercicio));
     corregir.push({e,grav,malas,ej});
