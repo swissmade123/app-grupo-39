@@ -100,10 +100,6 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
       <h1>Progreso <span>del tirador</span></h1>
       <p class="sub">Prototipo 3 de la app. Junta las sesiones y las prácticas de una persona para ver si su tiro mejora: puntuación, acierto, qué errores desaparecen y cómo cambia cada medida.</p>
     </div>
-    <div class="seg" role="group" aria-label="Qué datos ver">
-      <button id="b-ej" aria-pressed="true">Ejemplo: Javier, 31 años</button>
-      <button id="b-mio" aria-pressed="false">Mis datos</button>
-    </div>
     <div class="cuenta" id="cuenta"><a href="../index.html">← Portada</a></div>
   </header>
 
@@ -125,7 +121,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
 
   <form class="panel acceso" id="f-perfil" hidden>
     <h2>Tu perfil</h2>
-    <p class="hint">Solo una vez. La edad y el sexo deciden qué zona correcta (RANGO) se aplica a cada error.</p>
+    <p class="hint" id="u-hint">Solo una vez. La edad y el sexo deciden qué zona correcta (RANGO) se aplica a cada error.</p>
     <div class="row">
       <label class="f">Nombre<input type="text" id="u-nombre" maxlength="80" required></label>
       <label class="f">Fecha de nacimiento<input type="date" id="u-nac" required></label>
@@ -135,9 +131,10 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
       <label class="f">Altura (cm)<input type="number" id="u-alt" min="80" max="250" step="0.5"></label>
       <label class="f">Mano dominante<select id="u-mano"><option value="">–</option><option value="derecha">Derecha</option><option value="izquierda">Izquierda</option></select></label>
     </div>
-    <div class="btns"><button class="btn" type="submit">Guardar perfil</button></div>
+    <div class="btns"><button class="btn" type="submit">Guardar perfil</button><button class="btn ghost" type="button" id="u-cancelar" hidden>Cancelar</button></div>
     <div class="msg" id="u-msg" role="status"></div>
   </form>
+  <div id="datos" style="display:flex;flex-direction:column;gap:18px">
   <div class="tiles" id="tiles"></div>
   <div class="insight" id="insight" hidden></div>
 
@@ -155,7 +152,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
 
   <div class="panel">
     <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;justify-content:space-between">
-      <div><h2>Evolución de una medida</h2><p class="hint" id="var-hint">La franja verde es la zona correcta según el catálogo de ref.</p></div>
+      <div><h2>Evolución de una medida</h2><p class="hint" id="var-hint">La franja verde es la zona correcta según el catálogo de errores.</p></div>
       <label class="f" style="min-width:240px">Medida<select id="var"></select></label>
     </div>
     <div class="chart" id="ch-var"></div>
@@ -177,9 +174,9 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
   <div class="two" id="forms" hidden>
     <div class="panel" id="p-ses">
       <h2>Añadir sesión</h2>
-      <p class="hint">Las sesiones ya no se apuntan a mano: salen del vídeo. Sube un vídeo lateral de tu tiro en el Analizador y pulsa <b>Guardar este tiro</b>. Las medidas, los errores y la puntuación llegan aquí solos.</p>
-      <p style="margin-top:12px"><a class="btn" href="analizador.html">Analizar un tiro en vídeo →</a></p>
-      <p class="hint" style="margin-top:12px">Cada vídeo es un tiro. Los tiros del mismo día pueden ir a la misma sesión, y así se calcula el acierto de la sesión.</p>
+      <p class="hint">Las sesiones no se apuntan a mano: salen del vídeo. Sube un vídeo lateral en el Analizador y pulsa <b>Guardar</b>. Las medidas, los errores y la puntuación llegan aquí solos.</p>
+      <p style="margin-top:12px"><a class="btn" href="analizador.html">Analizar un vídeo →</a></p>
+      <p class="hint" style="margin-top:12px">Cada vídeo es una sesión, y cada tiro que el Analizador encuentra en él es un tiro de esa sesión. Con lo que digas de cada tiro (si entró o no) se calcula el acierto.</p>
     </div>
     <form class="panel" id="f-pra">
       <h2>Añadir práctica</h2>
@@ -199,6 +196,7 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
     <summary>Tabla de datos de las gráficas</summary>
     <div class="tblwrap" id="datatable" style="margin-top:10px"></div>
   </details>
+  </div>
 </div>
 
 <script src="../config.js"></script>
@@ -206,45 +204,51 @@ input[type=email],input[type=password],input[type=text]{font:400 .92rem var(--bo
 <script>
 // ===== Catálogo =====
 // Nombres de los errores y su ejercicio, tal como están en "Diagnóstico del tiro"
-// y en supabase/migraciones/003_catalogo.sql. El ejemplo de Javier usa esta copia;
+// y en supabase/migraciones/003_catalogo.sql. Es solo la copia de respaldo:
 // con cuenta, los ids y los ejercicios se leen de Supabase (tablas error,
 // ejercicio, se_corrige_con y variable), así que manda lo que haya en la base de datos.
 let ERRORES=["Tiro desde cadera","Tiro a dos manos","Torsión de tronco","Thumb flick","Pausa en cadena (hitch)","Arco plano","Preparación lenta","Falso two-motion","Late release (caída)","Tensión de hombro","Catapulta","Tiro de brazos","Rotación exterior de muñeca","Suelta baja"];
 let EJERCICIO={"Tiro desde cadera":"Tiro sentado en silla","Tiro a dos manos":"Form shooting a una mano","Torsión de tronco":"Tiro sobre la línea de banda","Thumb flick":"Shadow shooting con moneda","Pausa en cadena (hitch)":"Tiro fluido continuo","Arco plano":"Tiro por encima de red o escoba","Preparación lenta":"Drop de pies a pase rápido","Falso two-motion":"Tiros desde rodillas","Late release (caída)":"Tiro rápido ascendente","Tensión de hombro":"Index target","Catapulta":"Wall shooting","Tiro de brazos":"Sentadilla a tiro","Rotación exterior de muñeca":"Freeze follow-through"};
 const VARS=[ // medida guardada en la sesión, con su zona correcta (RANGO). bd = variable.nombre en Supabase
- {k:"rodilla",bd:"angulo_minimo_rodilla",n:"Ángulo mínimo de rodilla",u:"°",min:110,max:180,ticks:[110,130,150,170],zona:[null,150],txt:"150° o menos"},
- {k:"salida",bd:"angulo_salida_balon",n:"Ángulo de salida del balón",u:"°",min:30,max:60,ticks:[30,40,50,60],zona:[42,null],txt:"42° o más"},
- {k:"apice",bd:"suelta_antes_apice",n:"Suelta antes del ápice del salto",u:" s",min:-.1,max:.15,ticks:[-.1,-.05,0,.05,.1,.15],zona:[.05,null],txt:"0,05 s o más (umbral a validar)",d:2},
+ {k:"rodilla",bd:"angulo_minimo_rodilla",n:"Ángulo mínimo de rodilla",u:"°",min:110,max:180,ticks:[110,130,150,170],zona:[null,150]},
+ {k:"salida",bd:"angulo_salida_balon",n:"Ángulo de salida del balón",u:"°",min:30,max:60,ticks:[30,40,50,60],zona:[45,null]},
+ {k:"apice",bd:"suelta_antes_apice",n:"Suelta antes del ápice del salto",u:" s",min:-.1,max:.15,ticks:[-.1,-.05,0,.05,.1,.15],zona:[0,null],d:2},
 ];
+// "zona" de arriba es solo la copia de respaldo (la de un adulto, por si no se puede leer el catálogo).
+// Con cuenta, la zona correcta se calcula con los RANGO de Supabase que tocan a la edad y el sexo
+// del perfil: así no se queda atrás cuando cambia un umbral (antes estaba escrita aquí y no se
+// actualizó con la migración 004). Si dos errores usan la misma medida, vale la zona común.
+function zonaDe(v){
+  if(modo!=="mio"||!cat?.rango||!perfil)return v.zona;
+  const id=cat.idVar[v.bd],edad=edadDe(perfil.fecha_nacimiento);
+  const rs=cat.rango.filter(r=>r.id_variable===id&&(r.sexo==null||r.sexo===perfil.sexo)&&edad>=(r.edad_minima??0)&&(r.edad_maxima==null||edad<=r.edad_maxima));
+  if(!rs.length)return null; // esta medida no se corrige a su edad o sexo
+  const mins=rs.map(r=>r.valor_minimo).filter(x=>x!=null).map(Number),maxs=rs.map(r=>r.valor_maximo).filter(x=>x!=null).map(Number);
+  return[mins.length?Math.max(...mins):null,maxs.length?Math.min(...maxs):null];
+}
+const txtZona=(z,v)=>{const f=x=>fmt(x,v.d||0)+(v.u==="°"?"°":v.u);return z[0]!=null&&z[1]!=null?`entre ${f(z[0])} y ${f(z[1])}`:z[0]!=null?`${f(z[0])} o más`:`${f(z[1])} o menos`};
+function edadDe(iso){const b=new Date(iso),t=new Date();let a=t.getFullYear()-b.getFullYear();if(t<new Date(t.getFullYear(),b.getMonth(),b.getDate()))a--;return a}
 const NIV={leve:1,moderada:2,grave:3};
 // Marca de las sesiones que se apuntaban a mano antes de que el analizador guardara solo
 // (sesion.ruta_video_lateral es obligatoria). Ya no se crean, pero pueden quedar algunas.
 const SIN_VIDEO="manual: sin vídeo";
 const $=s=>document.querySelector(s);
 const fmt=(n,d=0)=>n==null||isNaN(n)?"–":Number(n).toFixed(d).replace(".",",");
-const fFecha=iso=>{const [y,m,d]=iso.split("-");return `${+d}/${+m}`};
+const fFecha=iso=>{const [y,m,d]=iso.split("-");return `${+d}/${+m}/${y}`};
+// Etiquetas de las sesiones en gráficas y tabla: día/mes, con el año si hay datos de más de un año,
+// y (2), (3)... si hay varias sesiones el mismo día (antes salían con la misma etiqueta).
+function etiquetas(S){
+  const varios=new Set(S.map(s=>s.fecha.slice(0,4))).size>1,vistos={};
+  return S.map(s=>{const [y,m,d]=s.fecha.split("-"),b=`${+d}/${+m}`+(varios?`/${y.slice(2)}`:"");vistos[b]=(vistos[b]||0)+1;return vistos[b]>1?`${b} (${vistos[b]})`:b});
+}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fechaLocal=ts=>{const d=new Date(ts),z=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
 
-// ===== Ejemplo (tirador ficticio, va dentro de la página: no toca la base de datos) =====
-const EJEMPLO={
- sesiones:[
-  {id:"e1",fecha:"2026-09-07",tiros:20,anotados:6,puntuacion:37,errores:{"Tiro de brazos":"grave","Arco plano":"moderada","Late release (caída)":"moderada","Thumb flick":"leve"},medidas:{rodilla:162,salida:38,apice:-0.04}},
-  {id:"e2",fecha:"2026-09-21",tiros:20,anotados:7,puntuacion:44,errores:{"Tiro de brazos":"grave","Arco plano":"moderada","Late release (caída)":"leve","Thumb flick":"leve"},medidas:{rodilla:158,salida:39,apice:-0.01}},
-  {id:"e3",fecha:"2026-10-05",tiros:25,anotados:10,puntuacion:62,errores:{"Tiro de brazos":"moderada","Arco plano":"leve","Late release (caída)":"leve"},medidas:{rodilla:153,salida:41,apice:0.02}},
-  {id:"e4",fecha:"2026-10-19",tiros:25,anotados:11,puntuacion:77,errores:{"Tiro de brazos":"moderada","Arco plano":"leve"},medidas:{rodilla:151,salida:41,apice:0.05}},
-  {id:"e5",fecha:"2026-11-02",tiros:30,anotados:15,puntuacion:84,errores:{"Tiro de brazos":"leve","Arco plano":"leve"},medidas:{rodilla:148,salida:42,apice:0.06}},
-  {id:"e6",fecha:"2026-11-16",tiros:30,anotados:16,puntuacion:92,errores:{"Tiro de brazos":"leve"},medidas:{rodilla:146,salida:44,apice:0.07}}],
- practicas:[
-  ["2026-09-10","Sentadilla a tiro",30],["2026-09-14","Tiro por encima de red o escoba",40],["2026-09-25","Sentadilla a tiro",30],["2026-09-28","Tiro rápido ascendente",25],
-  ["2026-10-08","Sentadilla a tiro",40],["2026-10-12","Tiro por encima de red o escoba",40],["2026-10-23","Sentadilla a tiro",40],["2026-10-27","Shadow shooting con moneda",50,false],
-  ["2026-11-05","Sentadilla a tiro",50],["2026-11-09","Tiro por encima de red o escoba",50],["2026-11-20","Sentadilla a tiro",50]
- ].map(([fecha,ejercicio,repeticiones,completado=true],i)=>({id:"ep"+i,fecha,ejercicio,repeticiones,completado}))
-};
 
 // ===== Estado =====
 // paso (solo en "Mis datos"): sin-conexion | acceso | perfil | cargando | listo
-let modo="ejemplo", paso="acceso", usuario=null, datos=EJEMPLO;
+let modo="mio", paso="acceso", usuario=null, datos={sesiones:[],practicas:[]}; // solo datos reales: no hay ejemplo
+let perfil=null, editandoPerfil=false; // perfil = fila de la tabla usuario
 let cat=null; // catálogo leído de Supabase: ids <-> nombres
 const ses=()=>datos.sesiones.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha));
 
@@ -253,9 +257,6 @@ const ses=()=>datos.sesiones.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha))
 // políticas RLS de 002_seguridad.sql: con esta clave, cada persona solo puede
 // leer y escribir las filas cuyo id_usuario es el suyo (auth.uid()).
 const cfg=window.SWISHMADE_CONFIG||{};
-// Si llegas desde el enlace del correo de confirmación, la dirección trae el token
-// (#access_token=...). supabase-js lo lee y lo borra al crearse, así que se mira antes.
-const vieneDelCorreo=/access_token=/.test(location.hash);
 // Si el enlace ya se usó o caducó, Supabase vuelve con #error_code=otp_expired.
 const errorDelCorreo=new URLSearchParams(location.hash.slice(1)).get("error_code");
 const sb=window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
@@ -294,17 +295,16 @@ function pintar(){
   const listo=modo==="mio"&&paso==="listo";
   $("#forms").hidden=!listo;
   $("#f-acceso").hidden=!(modo==="mio"&&paso==="acceso");
-  $("#f-perfil").hidden=!(modo==="mio"&&paso==="perfil");
-  $("#banner").innerHTML=modo==="ejemplo"
-    ?"Datos de ejemplo de un tirador ficticio (Javier, 31 años). Pulsa <b>Mis datos</b> para entrar con tu cuenta y apuntar tus propias sesiones y prácticas."
-    :paso==="sin-conexion"?"No se puede conectar con la base de datos (Supabase). Comprueba la conexión y recarga la página. Mientras tanto puedes ver el ejemplo."
+  $("#f-perfil").hidden=!(modo==="mio"&&(paso==="perfil"||(paso==="listo"&&editandoPerfil)));
+  $("#datos").hidden=!listo;
+  $("#banner").innerHTML=paso==="sin-conexion"?"No se puede conectar con la base de datos (Supabase). Comprueba la conexión y recarga la página."
     :paso==="cargando"?"Cargando tus datos…"
     :paso==="acceso"?"Para ver y guardar tus datos tienes que entrar con tu cuenta."
     :paso==="perfil"?"Cuenta creada. Falta tu perfil para empezar."
     :S.length||P.length?"Tus datos. Solo los ves tú.":"Todavía no tienes datos. Analiza tu primer tiro en el Analizador de vídeo y guárdalo: aparecerá aquí. Solo lo verás tú.";
   // cifras
   const first=S[0],last=S[S.length-1];
-  const acierto=s=>s.tiros?100*s.anotados/s.tiros:null;
+  const acierto=s=>s.conAnota?100*s.anotados/s.conAnota:null; // los "no lo sé" no cuentan
   const delta=(a,b,u)=>a==null||b==null||S.length<2?"":`<small>${b-a>=0?'<span class="up">+':'<span>'}${fmt(b-a)}${u}</span> desde la primera</small>`;
   const mes=last?last.fecha.slice(0,7):null;
   const pracMes=P.filter(p=>p.completado&&mes&&p.fecha.slice(0,7)===mes).length;
@@ -327,21 +327,23 @@ function pintar(){
     $("#insight").innerHTML=`<div class="eyebrow">Cómo va</div><p>${t}</p>`;$("#insight").hidden=false;
   }else $("#insight").hidden=true;
   // gráficas
-  linea($("#ch-punt"),S.map(s=>({x:fFecha(s.fecha),y:s.puntuacion,tip:s.fecha})),{yMin:0,yMax:100});
-  linea($("#ch-acierto"),S.map(s=>({x:fFecha(s.fecha),y:acierto(s),tip:`${s.fecha} · ${s.anotados}/${s.tiros}`})),{yMin:0,yMax:100,unit:"%"});
-  const v=VARS.find(x=>x.k===$("#var").value)||VARS[0];
-  $("#var-hint").textContent=`La franja verde es la zona correcta según el catálogo de ref: ${v.txt}.`;
-  linea($("#ch-var"),S.map(s=>({x:fFecha(s.fecha),y:s.medidas?.[v.k]??null,tip:s.fecha})),{yMin:v.min,yMax:v.max,unit:v.u==="°"?"°":v.u,d:v.d||0,zona:v.zona,ticks:v.ticks,W:1100,H:260});
+  const et=etiquetas(S);
+  linea($("#ch-punt"),S.map((s,i)=>({x:et[i],y:s.puntuacion,tip:s.fecha})),{yMin:0,yMax:100});
+  linea($("#ch-acierto"),S.map((s,i)=>({x:et[i],y:acierto(s),tip:`${s.fecha} · ${s.anotados}/${s.conAnota}`})),{yMin:0,yMax:100,unit:"%"});
+  const v=VARS.find(x=>x.k===$("#var").value)||VARS[0],z=zonaDe(v);
+  $("#var-hint").textContent=z?`La franja verde es la zona correcta según el catálogo de errores${modo==="mio"&&perfil?" para tu edad y sexo":""}: ${txtZona(z,v)}.`
+    :"Esta medida no se corrige a tu edad o sexo, así que no hay zona correcta que marcar.";
+  linea($("#ch-var"),S.map((s,i)=>({x:et[i],y:s.medidas?.[v.k]??null,tip:s.fecha})),{yMin:v.min,yMax:v.max,unit:v.u==="°"?"°":v.u,d:v.d||0,zona:z,ticks:v.ticks,W:1100,H:260});
   // matriz de errores
   const usados=ERRORES.filter(e=>S.some(s=>s.errores?.[e]));
-  $("#matrix").innerHTML=usados.length?`<table><thead><tr><th></th>${S.map(s=>`<th>${fFecha(s.fecha)}</th>`).join("")}</tr></thead><tbody>${usados.map(e=>`<tr><td class="n">${esc(e)}</td>${S.map(s=>{const g=s.errores?.[e];return`<td class="cell c${g?NIV[g]:0}" title="${esc(e)} · ${s.fecha}: ${g||"no aparece"}">${g?g[0].toUpperCase():""}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:`<div class="empty">Sin errores registrados.</div>`;
+  $("#matrix").innerHTML=usados.length?`<table><thead><tr><th></th>${et.map(e=>`<th>${e}</th>`).join("")}</tr></thead><tbody>${usados.map(e=>`<tr><td class="n">${esc(e)}</td>${S.map(s=>{const g=s.errores?.[e];return`<td class="cell c${g?NIV[g]:0}" title="${esc(e)} · ${s.fecha}: ${g||"no aparece"}">${g?g[0].toUpperCase():""}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:`<div class="empty">Sin errores registrados.</div>`;
   // listas
   const puedeBorrar=listo;
   $("#practicas").innerHTML=P.length?`<ul class="list">${P.slice(0,12).map(p=>`<li><span class="d">${p.fecha}</span><span>${esc(p.ejercicio)} · ${p.repeticiones} rep.${p.completado?' <span class="ok">✓</span>':" (sin terminar)"}</span>${puedeBorrar?`<button class="btn ghost small" data-del="${p.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>${P.length>12?`<p class="hint">y ${P.length-12} más.</p>`:""}`:`<div class="empty">Sin prácticas todavía.</div>`;
-  $("#sesiones").innerHTML=S.length?`<ul class="list">${S.slice().reverse().map(s=>`<li><span class="d">${s.fecha}</span><span>${s.anotados}/${s.tiros} anotados · puntuación ${fmt(s.puntuacion)} · ${Object.keys(s.errores||{}).length} errores</span>${puedeBorrar?`<button class="btn ghost small" data-del="${s.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>`:`<div class="empty">Sin sesiones todavía.</div>`;
+  $("#sesiones").innerHTML=S.length?`<ul class="list">${S.slice().reverse().map(s=>`<li><span class="d">${s.fecha}</span><span>${s.anotados}/${s.conAnota} anotados${s.conAnota<s.tiros?` (${s.tiros} tiros)`:""} · puntuación ${fmt(s.puntuacion)} · ${Object.keys(s.errores||{}).length} errores</span>${puedeBorrar?`<button class="btn ghost small" data-del="${s.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>`:`<div class="empty">Sin sesiones todavía.</div>`;
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>borrar(b.dataset.del,b));
   // tabla accesible
-  $("#datatable").innerHTML=S.length?`<table><thead><tr><th>Fecha</th><th>Tiros</th><th>Anotados</th><th>Puntuación</th>${VARS.map(v=>`<th>${v.n}</th>`).join("")}<th>Errores</th></tr></thead><tbody>${S.map(s=>`<tr><td>${s.fecha}</td><td>${s.tiros}</td><td>${s.anotados}</td><td>${fmt(s.puntuacion)}</td>${VARS.map(v=>`<td>${fmt(s.medidas?.[v.k],v.d||0)}</td>`).join("")}<td>${Object.entries(s.errores||{}).map(([e,g])=>esc(e)+" ("+g+")").join(", ")||"–"}</td></tr>`).join("")}</tbody></table>`:"Sin datos.";
+  $("#datatable").innerHTML=S.length?`<table><thead><tr><th>Fecha</th><th>Tiros</th><th>Anotados</th><th>Puntuación</th>${VARS.map(v=>`<th>${v.n}</th>`).join("")}<th>Errores</th></tr></thead><tbody>${S.map(s=>`<tr><td>${s.fecha}</td><td>${s.tiros}</td><td>${s.anotados}${s.conAnota<s.tiros?` de ${s.conAnota}`:""}</td><td>${fmt(s.puntuacion)}</td>${VARS.map(v=>`<td>${fmt(s.medidas?.[v.k],v.d||0)}</td>`).join("")}<td>${Object.entries(s.errores||{}).map(([e,g])=>esc(e)+" ("+g+")").join(", ")||"–"}</td></tr>`).join("")}</tbody></table>`:"Sin datos.";
 }
 
 
@@ -349,30 +351,31 @@ function pintar(){
 // Lee el catálogo una vez para traducir nombres <-> ids (error, ejercicio, variable).
 async function cargarCatalogo(){
   if(cat)return cat;
-  const [e,j,c,v]=await Promise.all([
+  const [e,j,c,v,rg]=await Promise.all([
     sb.from("error").select("id_error,nombre").order("id_error"),
     sb.from("ejercicio").select("id_ejercicio,nombre").order("id_ejercicio"),
     sb.from("se_corrige_con").select("id_error,id_ejercicio,prioridad").order("prioridad"),
-    sb.from("variable").select("id_variable,nombre")]);
-  const fallo=[e,j,c,v].find(r=>r.error);if(fallo)throw fallo.error;
+    sb.from("variable").select("id_variable,nombre"),
+    sb.from("rango").select("id_error,id_variable,sexo,edad_minima,edad_maxima,valor_minimo,valor_maximo")]);
+  const fallo=[e,j,c,v,rg].find(r=>r.error);if(fallo)throw fallo.error;
   const nomErr=Object.fromEntries(e.data.map(r=>[r.id_error,r.nombre])),nomEj=Object.fromEntries(j.data.map(r=>[r.id_ejercicio,r.nombre]));
   ERRORES=e.data.map(r=>r.nombre);
   EJERCICIO={};c.data.forEach(r=>{const n=nomErr[r.id_error];if(n&&!EJERCICIO[n])EJERCICIO[n]=nomEj[r.id_ejercicio]}); // prioridad 1 primero
   cat={nomErr,nomEj,idErr:Object.fromEntries(e.data.map(r=>[r.nombre,r.id_error])),idEj:Object.fromEntries(j.data.map(r=>[r.nombre,r.id_ejercicio])),
-       idVar:Object.fromEntries(v.data.map(r=>[r.nombre,r.id_variable]))};
+       idVar:Object.fromEntries(v.data.map(r=>[r.nombre,r.id_variable])),rango:rg.data};
   pintarFormularios();
   return cat;
 }
 
 // Una sesión de la base de datos (sesion -> tiro -> medicion/presenta) se resume
-// como la pinta la página: acierto con todos los tiros, puntuación = media de los
+// como la pinta la página: acierto con los tiros de los que se sabe si entraron, puntuación = media de los
 // tiros que la tienen, errores = el peor nivel visto en cualquier tiro, medidas = media.
 function resumirSesion(r){
   const T=r.tiro||[],pts=T.map(t=>t.puntuacion_tecnica).filter(v=>v!=null);
   const errores={};T.forEach(t=>(t.presenta||[]).forEach(p=>{const n=cat.nomErr[p.id_error],g=p.gravedad||"leve";if(n&&(!errores[n]||NIV[g]>NIV[errores[n]]))errores[n]=g}));
   const medidas={};VARS.forEach(v=>{const vals=T.flatMap(t=>(t.medicion||[]).filter(m=>m.id_variable===cat.idVar[v.bd]).map(m=>Number(m.valor)));
     if(vals.length)medidas[v.k]=vals.reduce((a,b)=>a+b,0)/vals.length});
-  return {id:"s"+r.id_sesion,fecha:fechaLocal(r.fecha_hora),tiros:T.length,anotados:T.filter(t=>t.anota).length,
+  return {id:"s"+r.id_sesion,fecha:fechaLocal(r.fecha_hora),tiros:T.length,anotados:T.filter(t=>t.anota).length,conAnota:T.filter(t=>t.anota!=null).length,
     puntuacion:pts.length?Math.round(pts.reduce((a,b)=>a+b,0)/pts.length):null,errores,medidas,manual:r.ruta_video_lateral===SIN_VIDEO};
 }
 
@@ -381,10 +384,11 @@ async function cargarMisDatos(){
   try{
     await cargarCatalogo();
     // ¿Tiene ya fila en la tabla usuario? Sin ella no se pueden guardar sesiones (clave ajena).
-    const p=await sb.from("usuario").select("id_usuario,nombre").eq("id_usuario",usuario.id).maybeSingle();
+    const p=await sb.from("usuario").select("id_usuario,nombre,fecha_nacimiento,sexo,altura_cm,mano_dominante").eq("id_usuario",usuario.id).maybeSingle();
     if(p.error)throw p.error;
-    if(!p.data){paso="perfil";datos={sesiones:[],practicas:[]};pintarCuenta();pintar();return}
-    pintarCuenta(p.data.nombre);
+    perfil=p.data;
+    if(!perfil){paso="perfil";datos={sesiones:[],practicas:[]};pintarCuenta();pintar();pintarPerfil();return}
+    pintarCuenta(perfil.nombre);
     // El filtro por id_usuario no es lo que da la seguridad (eso lo hace RLS), pero
     // deja clara la intención y ayuda a la base de datos a usar el índice.
     const [s,q]=await Promise.all([
@@ -392,7 +396,6 @@ async function cargarMisDatos(){
         .eq("id_usuario",usuario.id).order("fecha_hora"),
       sb.from("practica").select("id_practica,id_ejercicio,fecha,repeticiones_hechas,completado").eq("id_usuario",usuario.id).order("fecha",{ascending:false})]);
     if(s.error)throw s.error;if(q.error)throw q.error;
-    if(modo!=="mio")return; // la persona ha vuelto al ejemplo mientras cargaba
     datos={sesiones:s.data.map(resumirSesion),
       practicas:q.data.map(r=>({id:"p"+r.id_practica,fecha:r.fecha,ejercicio:cat.nomEj[r.id_ejercicio]||"¿?",repeticiones:r.repeticiones_hechas??0,completado:r.completado}))};
     paso="listo";pintar();
@@ -406,25 +409,25 @@ async function borrar(id,btn){
   // Borrar una sesión borra en cascada sus tiros, mediciones y errores (ON DELETE CASCADE).
   const r=id[0]==="s"?await sb.from("sesion").delete().eq("id_sesion",+id.slice(1))
                      :await sb.from("practica").delete().eq("id_practica",+id.slice(1));
-  if(r.error){btn.disabled=false;btn.textContent="Error";return}
+  if(r.error){btn.disabled=false;btn.dataset.ok="";btn.textContent="Borrar";
+    $("#banner").textContent="No se ha podido borrar: "+r.error.message+". Comprueba la conexión y vuelve a probar.";return}
   cargarMisDatos();
 }
 
-function setModo(m){modo=m;$("#b-ej").setAttribute("aria-pressed",m==="ejemplo");$("#b-mio").setAttribute("aria-pressed",m==="mio");
-  if(m==="ejemplo"){datos=EJEMPLO;pintar();return}
+function setModo(m){modo=m;
   datos={sesiones:[],practicas:[]};
   if(!sb){paso="sin-conexion";pintar();return}
   if(!usuario){paso="acceso";pintar();return}
   cargarMisDatos();
 }
-$("#b-ej").onclick=()=>setModo("ejemplo");$("#b-mio").onclick=()=>setModo("mio");
 $("#var").innerHTML=VARS.map(v=>`<option value="${v.k}">${v.n}</option>`).join("");$("#var").onchange=pintar;
 
 // ===== Cuenta (Supabase Auth: correo y contraseña) =====
 function pintarCuenta(nombre){
   const portada='<a href="../index.html">← Portada</a>';
-  $("#cuenta").innerHTML=usuario?`<span>${esc(nombre||usuario.email)}</span><button class="btn ghost small" id="salir" type="button">Salir</button>${portada}`:portada;
+  $("#cuenta").innerHTML=usuario?`<span>${esc(nombre||usuario.email)}</span>${perfil?'<button class="btn ghost small" id="editar" type="button">Mi perfil</button>':""}<button class="btn ghost small" id="salir" type="button">Salir</button>${portada}`:portada;
   if(usuario)$("#salir").onclick=async()=>{await sb.auth.signOut()};
+  if($("#editar"))$("#editar").onclick=()=>{editandoPerfil=true;pintarPerfil();pintar();$("#f-perfil").scrollIntoView({behavior:"smooth"})};
 }
 const TRAD={"Invalid login credentials":"Correo o contraseña incorrectos.","Email not confirmed":"Todavía no has confirmado el correo. Mira tu bandeja de entrada (y el spam).",
   "User already registered":"Ya hay una cuenta con ese correo. Pulsa Entrar.","Password should be at least 6 characters.":"La contraseña tiene que tener al menos 6 caracteres."};
@@ -443,19 +446,31 @@ $("#a-crear").onclick=async()=>{
   if(data.user&&!data.session&&data.user.identities?.length===0){$("#a-msg").textContent="Ya hay una cuenta con ese correo. Escribe tu contraseña y pulsa Entrar.";return}
   $("#a-msg").textContent=data.session?"":"Te hemos enviado un correo. Pulsa el enlace para confirmar la cuenta y vuelve aquí.";
 };
+// El mismo formulario sirve para crear el perfil (la primera vez) y para cambiarlo después
+// (botón "Mi perfil"). El Analizador toma de aquí la edad, el sexo, la estatura y la mano.
+function pintarPerfil(){
+  const p=perfil;$("#u-cancelar").hidden=!p;$("#u-msg").textContent="";
+  $("#u-hint").textContent=p?"Cambia tus datos. Los tiros ya guardados no se recalculan; los nuevos usarán estos datos."
+    :"Solo una vez. La edad y el sexo deciden qué zona correcta (RANGO) se aplica a cada error.";
+  $("#u-nombre").value=p?.nombre||"";$("#u-nac").value=p?.fecha_nacimiento||"";$("#u-sexo").value=p?.sexo||"";
+  $("#u-alt").value=p?.altura_cm??"";$("#u-mano").value=p?.mano_dominante||"";
+}
+$("#u-cancelar").onclick=()=>{editandoPerfil=false;pintar()};
 $("#f-perfil").onsubmit=async e=>{e.preventDefault();$("#u-msg").textContent="Guardando…";
   const alt=$("#u-alt").value;
-  const {error}=await sb.from("usuario").insert({id_usuario:usuario.id,email:usuario.email,nombre:$("#u-nombre").value.trim(),
-    fecha_nacimiento:$("#u-nac").value,sexo:$("#u-sexo").value,altura_cm:alt===""?null:+alt,mano_dominante:$("#u-mano").value||null});
+  const datosPerfil={nombre:$("#u-nombre").value.trim(),fecha_nacimiento:$("#u-nac").value,sexo:$("#u-sexo").value,
+    altura_cm:alt===""?null:+alt,mano_dominante:$("#u-mano").value||null};
+  const {error}=perfil?await sb.from("usuario").update(datosPerfil).eq("id_usuario",usuario.id)
+                      :await sb.from("usuario").insert({id_usuario:usuario.id,email:usuario.email,...datosPerfil});
   if(error){$("#u-msg").textContent="No se ha podido guardar: "+error.message;return}
-  $("#u-msg").textContent="";cargarMisDatos();
+  $("#u-msg").textContent="";editandoPerfil=false;cargarMisDatos();
 };
 if(sb)sb.auth.onAuthStateChange((evento,sesion)=>{
-  const antes=usuario?.id;usuario=sesion?.user??null;
+  const antes=usuario?.id;usuario=sesion?.user??null;if(!usuario){perfil=null;editandoPerfil=false}
   // Supabase recomienda no llamar a la base de datos dentro de este aviso: se hace en el siguiente ciclo.
   setTimeout(()=>{
     pintarCuenta();
-    if(evento==="INITIAL_SESSION"&&usuario&&vieneDelCorreo)setModo("mio"); // vuelve del correo de confirmación
+    if(evento==="INITIAL_SESSION"&&usuario)setModo("mio"); // con la sesión ya iniciada, se abre con tus datos
     else if(modo==="mio"&&antes!==usuario?.id)setModo("mio");             // acaba de entrar o de salir
   },0);
 });
@@ -475,7 +490,7 @@ $("#f-pra").onsubmit=async e=>{e.preventDefault();$("#p-msg").textContent="Guard
 };
 
 // ===== Arranque =====
-setModo("ejemplo");
+setModo("mio");
 if(errorDelCorreo){ // se ha abierto un enlace del correo que ya no vale
   history.replaceState(null,"",location.pathname);setModo("mio");
   $("#a-msg").textContent=errorDelCorreo==="otp_expired"

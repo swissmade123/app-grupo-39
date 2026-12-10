@@ -36,10 +36,6 @@ nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
 nav.tabs button{font:600 .95rem var(--body);border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:6px;cursor:pointer}
 nav.tabs button[aria-selected="true"]{background:var(--court);color:var(--bg);border-color:var(--court)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
-.presets .lbl{font-size:.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700}
-.presets button{font:600 .9rem var(--body);background:var(--surface);border:1px dashed var(--muted);color:var(--ink);padding:6px 12px;border-radius:20px;cursor:pointer}
-.presets button.on{border-style:solid;border-color:var(--accent);color:var(--accent)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
 @media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
@@ -108,8 +104,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:now
   </header>
 
   <section id="v-diagnostico">
-    <div class="presets" id="presets"><span class="lbl">Tiradores de ejemplo</span></div>
-    <div class="grid">
+    <div class="grid" style="margin-top:16px">
       <div class="panel">
         <h2>Tirador y vídeo</h2>
         <p class="hint">En la app real esto sale de USUARIO y SESIÓN, y las medidas las calcula el análisis del vídeo. Aquí las metéis a mano para probar las reglas.</p>
@@ -181,7 +176,7 @@ const ERROR=[
  {id:5,nombre:"Pausa en cadena (hitch)",descripcion:"El balón llega al set point pero la cadera se para o se retrasa más de 0,2 s.",fase:"Set point",segmento:"Cadera",vista:"lateral",pase:false,combina:"todas"},
  {id:6,nombre:"Arco plano",descripcion:"El balón sale con poco ángulo o el codo acaba por debajo de los ojos.",fase:"Suelta",segmento:"Brazo de tiro",vista:"lateral",pase:false,combina:"alguna"},
  {id:7,nombre:"Preparación lenta",descripcion:"Recibe erguido y baja (dip) cuando ya tiene el balón.",fase:"Preparación",segmento:"Piernas",vista:"lateral",pase:true,combina:"todas"},
- {id:8,nombre:"Falso two-motion",descripcion:"Suspensión larga: suelta en el ápice o bajando y el tiro se queda corto.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
+ {id:8,nombre:"Falso two-motion",descripcion:"Suspensión larga: suelta ya bajando, después del ápice, y el tiro se queda corto.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
  {id:9,nombre:"Late release (caída)",descripcion:"Suelta cuando el cuerpo ya está cayendo.",fase:"Suelta",segmento:"Cuerpo entero",vista:"lateral",pase:false,combina:"todas"},
  {id:10,nombre:"Tensión de hombro",descripcion:"Fuerza el codo a 90° vertical y tensa cuello y hombro, contra el valgo natural.",fase:"Set point",segmento:"Hombro y codo",vista:"frontal",pase:false,combina:"todas"},
  {id:11,nombre:"Catapulta",descripcion:"El balón pasa por detrás de la frente antes de lanzar.",fase:"Set point",segmento:"Brazos",vista:"lateral",pase:false,combina:"todas"},
@@ -197,10 +192,10 @@ const RANGO=[
  R(3,5,null,6,null,null,30),
  R(4,6,null,12,16,0,0), R(4,7,null,12,16,0,0),
  R(5,8,null,6,null,null,.2),
- R(6,9,null,6,null,42,null), R(6,10,null,6,null,0,0),
+ R(6,9,null,6,null,45,null), R(6,10,null,6,null,0,0),
  R(7,11,null,12,null,0,0),
- R(8,12,"femenino",12,null,.05,null,true),
- R(9,12,"masculino",12,null,.05,null,true),
+ R(8,12,"femenino",12,null,0,null,true),
+ R(9,12,"masculino",12,null,0,null,true),
  R(10,13,null,6,null,5,null,true),
  R(11,14,null,6,null,0,0),
  R(12,2,null,6,null,null,150),
@@ -228,14 +223,6 @@ const SE_CORRIGE_CON=[[1,1],[2,2],[3,3],[4,4],[5,5],[6,6],[7,7],[8,8],[9,9],[10,
 const V=id=>VARIABLE.find(v=>v.id===id), E=id=>ERROR.find(e=>e.id===id), J=id=>EJERCICIO.find(j=>j.id===id);
 const DEF={1:8,2:125,3:false,4:false,5:8,6:false,7:false,8:.08,9:48,10:false,11:false,12:.08,13:10,14:false,15:false,16:1.32};
 
-// ===== Ejemplos =====
-function nacPorEdad(a){const d=new Date();d.setFullYear(d.getFullYear()-a);d.setMonth(d.getMonth()-3);return d.toISOString().slice(0,10)}
-const PRESETS=[
- {n:"Lucía, 10 años",edad:10,sexo:"femenino",frontal:true,pase:false,m:{1:-12,2:158,14:true,6:true}},
- {n:"Marcos, 15 años",edad:15,sexo:"masculino",frontal:true,pase:true,m:{8:.34,6:true,16:1.12,11:true}},
- {n:"Ana, 24 años",edad:24,sexo:"femenino",frontal:true,pase:false,m:{13:2,12:0,16:1.1,9:44}},
- {n:"Javier, 31 años",edad:31,sexo:"masculino",frontal:false,pase:false,m:{2:162,9:38,12:-.06,15:true}},
-];
 let medidas={...DEF};
 
 const $=s=>document.querySelector(s);
@@ -267,14 +254,16 @@ function pintarMedidas(){
 const NIVEL={leve:1,moderada:2,grave:3};
 function evaluarRango(r,valor){
   const v=V(r.id_variable);
-  if(v.tipo==="bool"){return valor?{fuera:true,grav:"moderada"}:{fuera:false}}
+  // sí/no: 1 = sí, 0 = no, comparado con el rango como cualquier número (antes "sí" era siempre el error)
+  if(v.tipo==="bool"){const x=valor?1:0,ok=(r.vmin==null||x>=r.vmin)&&(r.vmax==null||x<=r.vmax);return ok?{fuera:false}:{fuera:true,grav:"moderada"}}
+  if(valor==null||!Number.isFinite(valor))return{fuera:false,falta:true}; // campo vacío: no se puede evaluar
   let exceso=0;
   if(r.vmin!=null&&valor<r.vmin)exceso=r.vmin-valor;
   if(r.vmax!=null&&valor>r.vmax)exceso=valor-r.vmax;
   if(exceso<=0)return{fuera:false};
   return{fuera:true,grav:exceso<=v.paso?"leve":exceso<=2*v.paso?"moderada":"grave"};
 }
-function zona(r){const v=V(r.id_variable);if(v.tipo==="bool")return"que no ocurra";
+function zona(r){const v=V(r.id_variable);if(v.tipo==="bool")return r.vmax===0?"que no ocurra":"que ocurra";
   if(r.vmin!=null&&r.vmax!=null)return`entre ${fmt(r.vmin,v.unidad)} y ${fmt(r.vmax,v.unidad)}`;
   return r.vmin!=null?`${fmt(r.vmin,v.unidad)} o más`:`${fmt(r.vmax,v.unidad)} o menos`}
 
@@ -299,7 +288,8 @@ function diagnosticar(){
     const res=mios.map(r=>({r,valor:medidas[r.id_variable],...evaluarRango(r,medidas[r.id_variable])}));
     const malas=res.filter(x=>x.fuera);
     const hay=e.combina==="todas"?malas.length===res.length:malas.length>0;
-    if(!hay)return;
+    const faltan=res.filter(x=>x.falta);
+    if(!hay){if(faltan.length)noEval.push({e,motivo:"falta la medida: "+faltan.map(x=>V(x.r.id_variable).et.toLowerCase()).join("; ")});return}
     const grav=malas.reduce((g,x)=>NIVEL[x.grav]>NIVEL[g]?x.grav:g,"leve");
     const ej=SE_CORRIGE_CON.filter(s=>s.id_error===e.id).sort((a,b)=>a.prioridad-b.prioridad).map(s=>J(s.id_ejercicio));
     corregir.push({e,grav,malas,ej});
@@ -363,26 +353,22 @@ $("#como").innerHTML=`<h2>Cómo decide</h2>
 </ul>
 <h3>Lo que tiene que validar ref <span class="flag">pendiente</span></h3>
 <ul>
-<li>Umbrales que no venían en su tabla y he puesto yo: tensión de hombro si el codo se abre menos de 5°; suelta al menos 0,05 s antes del ápice; suelta baja por debajo de 1,20 × estatura (cifra aproximada de memoria).</li>
+<li>Umbrales que no venían en su tabla y he puesto yo: tensión de hombro si el codo se abre menos de 5°; suelta baja por debajo de 1,20 × estatura (orientativo). Revisados con estudios (migración 004): ángulo de salida mínimo 45° (estudios: 49-55°) y error de suelta solo si llega después del ápice (soltar en el ápice es normal).</li>
 <li>Tiro desde cadera exige las dos cosas (balón bajo el ombligo y rodilla por encima de 150°). Si con una basta, se cambia a "alguna".</li>
 <li>Los escalones de gravedad (por ejemplo, 10° de rodilla por nivel) y la puntuación técnica (100 menos 8, 15 o 25 por error) son una propuesta para la demo.</li>
 <li>Ordenar de las piernas a la mano sigue la idea de cadena cinética: corregir primero la base. Conviene que lo confirme como entrenador.</li>
 </ul>`;
 
 // ===== Arranque =====
-function cargar(p,btn){
-  medidas={...DEF,...p.m};$("#nac").value=nacPorEdad(p.edad);$("#sexo").value=p.sexo;$("#frontal").checked=p.frontal;$("#pase").checked=p.pase;
-  document.querySelectorAll(".presets button").forEach(b=>b.classList.toggle("on",b===btn));
-  pintarMedidas();diagnosticar();
-}
-PRESETS.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.n;b.id="preset"+i;b.onclick=()=>cargar(p,b);$("#presets").appendChild(b)});
+// Sin tiradores de ejemplo: se empieza con medidas dentro de la zona correcta y la fecha vacía
+function arrancar(){medidas={...DEF};pintarMedidas();diagnosticar()}
 ["#nac","#sexo","#mano"].forEach(s=>$(s).addEventListener("input",diagnosticar));
 ["#frontal","#pase"].forEach(s=>$(s).addEventListener("change",()=>{pintarMedidas();diagnosticar()}));
 function vista(v){["diagnostico","catalogo","como-decide"].forEach(x=>{$("#v-"+x).hidden=x!==v});document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v))}
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{vista(b.dataset.v);try{history.replaceState(null,"","#"+b.dataset.v)}catch(e){location.hash=b.dataset.v}});
 addEventListener("hashchange",()=>vista(location.hash.slice(1)||"diagnostico"));
 pintarCatalogo();
-cargar(PRESETS[0],$("#preset0"));
+arrancar();
 // Catálogo de Supabase: si se lee bien, sustituye a la copia y se repinta todo
 (async()=>{
   const c=window.cargarCatalogo&&await window.cargarCatalogo();
