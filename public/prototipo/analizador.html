@@ -121,8 +121,9 @@ label.btn.off{opacity:.5;pointer-events:none}
       <div class="steps">
         <label class="hint">Vista <select id="vista" style="width:auto">
           <option value="auto">La detecta la app</option>
-          <option value="lateral">De lado (lateral)</option>
-          <option value="frontal">De frente (frontal)</option></select></label>
+          <option value="lateral">De lado</option>
+          <option value="diagonal">En diagonal (unos 45°)</option>
+          <option value="frontal">De frente</option></select></label>
         <label class="btn primary" for="file">Subir vídeo<input type="file" id="file" accept="video/*"></label>
         <button class="btn primary" id="directo" type="button">Grabar en directo</button>
         <label class="hint"><input type="checkbox" id="voz" checked> Decir la nota en voz alta</label>
@@ -140,8 +141,10 @@ label.btn.off{opacity:.5;pointer-events:none}
         <summary><b>Cómo grabar para que el análisis sea fiable</b></summary>
         <ul class="side" style="color:inherit">
           <li><b>Móvil quieto</b>: en un trípode o apoyado, nunca en la mano.</li>
-          <li><b>De lado</b> (vista lateral): perpendicular a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera.</li>
-          <li><b>De frente</b> (vista frontal): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. De frente se ven el codo, la torsión del tronco y el tiro a dos manos; la rodilla y el ángulo de salida solo se miden de lado. La app detecta sola si el vídeo es de lado o de frente; si se equivoca (por ejemplo, si te grabas en diagonal), elige la vista a mano antes de subir o grabar.</li>
+          <li><b>Desde cualquier ángulo</b>: la app calcula desde dónde estás grabado (0° = de frente, 90° = de lado) y corrige los errores que se ven desde ahí. Al final te dice desde dónde grabarte para los demás.</li>
+          <li><b>De lado</b> (60-90°): perpendicular a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera. Hace falta para la rodilla, la catapulta y el ángulo de salida.</li>
+          <li><b>De frente</b> (0-30°): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. Hace falta para el codo (tensión de hombro), la torsión y el tiro a dos manos.</li>
+          <li><b>En diagonal</b> (unos 45°): se ven a la vez las alturas y los tiempos (suelta, codo, pausa), la torsión y los dos codos. Si la app se equivoca de ángulo, elígelo a mano en "Vista".</li>
           <li><b>Cuerpo entero y balón</b> dentro del encuadre durante todo el tiro (y el aro, si cabe).</li>
           <li><b>Buena luz y sin contraluz</b>: nada de ventanas o focos detrás del tirador. Solo una persona en el plano.</li>
           <li><b>Hasta 2 minutos</b> por vídeo: de un vídeo más largo solo se miran los 2 primeros minutos.</li>
@@ -449,17 +452,17 @@ async function analizarVideo0(file){
       const manos=preciso&&detManos?d.poses.map(manosDe):null;
       crudo.push({t,poses:d.poses,balls:d.balls,manos,img:await foto()});
       if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}${preciso?` a ${fpsR} fps reales`:""}: fotograma ${hechos} de ${total}…`,.4+.5*hechos/total)}
-    const t=montarTiro(crudo,v,{fpsR,lento,preciso,vista:auto?null:vistaSel});
+    const t=montarTiro(crudo,v,{fpsR,lento,preciso});
     if(t)tiros.push(t);
   }
   estado("");
   if(!tiros.length){sinVideo("No se ha encontrado a nadie en el vídeo");estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   // Vista: la elegida o, en automático, la que se detecta con todos los tiros del vídeo
-  const det=auto?vistaDetectada(tiros.flatMap(t=>t.frames)):null,vista=auto?det.vista:vistaSel;
-  tiros.forEach(t=>{t.vista=vista;t.vistaAuto=auto;t.vistaDudosa=!!det?.dudosa});
+  const angulo=auto?anguloCamara(tiros.flatMap(t=>t.frames)):ANG_ELEGIDO[vistaSel],vista=angulo<45?"frontal":"lateral";
+  tiros.forEach(t=>Object.assign(t,{ang:angulo,vista,vistaAuto:auto}));
   const aviso=(cortado?" · el vídeo dura más de 2 minutos: solo se han mirado los 2 primeros":"")+
-    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+(auto?"":avisoVista(tiros[0].frames,vista));
-  miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso,vista};
+    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+(auto?"":avisoVista(tiros[0].frames,angulo));
+  miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso,vista,ang:angulo};
   tiroAct=-1;verTiro(0);
   if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
   $("#mode").textContent=modoTxt(tiros[0])+aviso;
@@ -477,22 +480,29 @@ function montarTiro(crudo,v,meta){
   frames=fr;FPSR=meta.fpsR;rellenarHuecos();suavizar();
   return{ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",...meta};
 }
-const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.vista==="frontal"?" · vista frontal":" · vista lateral")+(t?.vistaAuto?(t.vistaDudosa?" (detectada, dudosa: si no es, elígela a mano y vuelve a subirlo)":" (detectada)"):"");
-// Vista del tiro que se está viendo (la que eligió el usuario al subir o grabar el vídeo)
-const vistaAct=()=>tiros[tiroAct]?.vista||"lateral";
-// ¿El vídeo parece de lado o de frente? De frente los hombros se ven anchos (unas 0,8 veces el tronco);
-// de lado casi se tapan uno al otro (menos de 0,35). Solo sirve para avisar: manda la vista elegida.
+const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.ang==null?"":` · cámara a unos ${Math.round(t.ang)}° (${nombreAng(t.ang)})${t.vistaAuto?", calculado por la app":""}`);
+// ========= Ángulo de la cámara =========
+// 0° = el tirador mira a la cámara (de frente), 90° = la cámara le ve de lado. Cada medida vale
+// solo en una franja de ángulos (ANG_MEDIDA); fuera de ella no se mide y se dice desde dónde grabarse.
+const ANG_ELEGIDO={lateral:90,diagonal:45,frontal:0};
+const nombreAng=a=>a>=60?"de lado":a<=30?"de frente":"en diagonal";
+const angAct=()=>tiros[tiroAct]?.ang??90;
+// Ángulo con los puntos 3D de MediaPipe: giro de la línea de caderas y de la de hombros respecto al plano
+// de la imagen (0° si van de lado a lado de la imagen, 90° si van hacia el fondo). Mediana de todos los
+// fotogramas. Sin puntos 3D, con el ancho aparente de los hombros (de frente, unas 0,8 veces el tronco).
+function anguloCamara(fr){
+  const g=(a,b)=>Math.atan2(Math.abs(b.z-a.z),Math.abs(b.x-a.x))*180/Math.PI;
+  const a=fr.filter(f=>!f.hueco&&f.lm?.w).map(f=>{const w=f.lm.w;return(g(w[23],w[24])+g(w[11],w[12]))/2});
+  if(a.length>=5)return percentil(a,.5);
+  const m=anchoHombros(fr);return m==null?90:Math.acos(Math.min(1,m/.8))*180/Math.PI;
+}
 function anchoHombros(fr){
   const r=fr.filter(f=>!f.hueco&&f.lm).map(f=>{const lm=f.lm,tr=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
     return Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y)/(tr||1)});
   return percentil(r,.5);
 }
-function vistaParece(fr){const m=anchoHombros(fr);return m==null?null:m>.55?"frontal":m<.35?"lateral":null}
-// Vista automática: de frente si los hombros se ven más anchos que 0,45 veces el tronco (el tirador
-// girado menos de unos 35° respecto a la cámara). Entre 0,35 y 0,55 se marca como dudosa.
-function vistaDetectada(fr){const m=anchoHombros(fr);if(m==null)return{vista:"lateral",dudosa:true};
-  return{vista:m>=.45?"frontal":"lateral",dudosa:m>.35&&m<.55}}
-const avisoVista=(fr,vista)=>{const p=vistaParece(fr);return p&&p!==vista?` · ojo: el vídeo parece grabado ${p==="frontal"?"de frente":"de lado"} y has elegido "${vista==="frontal"?"De frente":"De lado"}"`:""};
+// Si el ángulo se elige a mano y el vídeo parece claramente otro, se avisa
+const avisoVista=(fr,elegido)=>{const a=anguloCamara(fr);return Math.abs(a-elegido)>35?` · ojo: el vídeo parece grabado ${nombreAng(a)} (unos ${Math.round(a)}°), no ${nombreAng(elegido)}`:""};
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
 function verTiro(i){
   sincronizarTiro();tiroAct=i;const t=tiros[i];
@@ -556,7 +566,7 @@ function series(){
   const dir=Math.sign(frames.slice(0,10).reduce((s,f)=>s+(f.lm[L.toe[leg]].x-f.lm[L.heel[leg]].x),0))||1;
   const knee=frames.map(f=>ang(f.lm[L.hip[leg]],f.lm[L.knee[leg]],f.lm[L.ank[leg]]));
   // codo: de frente el brazo se mueve hacia la cámara y en 2D sale acortado, así que se usan los puntos 3D
-  const frontal=vistaAct()==="frontal";
+  const frontal=angAct()<60; // a partir de 60° el codo se ve bien en 2D
   const elbow=frames.map(f=>frontal&&f.lm.w?ang3(f.lm.w[L.sh[arm]],f.lm.w[L.el[arm]],f.lm.w[L.wr[arm]]):ang(f.lm[L.sh[arm]],f.lm[L.el[arm]],f.lm[L.wr[arm]]));
   const rel=y=>(ground-y)/estPx;
   const hip=frames.map(f=>rel(f.lm[L.hip[leg]].y)), wrist=frames.map(f=>rel(f.lm[L.wr[arm]].y));
@@ -658,8 +668,29 @@ function medidasManos(){
   if(a?.tiro){flex=180-ang(frames[follow].lm[L.el[S.arm]],a.tiro.p[0],a.tiro.p[9]);flexQ=1}
   return{dedos:g?del/g>=.5:null,dedosQ:g/n,palma:palN?pal/palN>=.5:null,palmaQ:palN/n,flex,flexQ:flexQ*visTramo([L.el[S.arm]],follow,follow)};
 }
+// Franja de ángulos de cámara (0° de frente, 90° de lado) en la que vale cada medida. Propuesta, validar:
+// - Alturas y tiempos (balón-ombligo, pausa, suelta-ápice, codo-ojos, altura de suelta) son verticales:
+//   no dependen del giro, valen desde cualquier ángulo.
+// - Rodilla y catapulta se mueven hacia delante y atrás: de lado (60-90°). Ángulo de salida: 70-90°.
+// - Apertura del codo se mueve de lado a lado: de frente (0-30°). Torsión y dos codos usan puntos 3D: 0-60°.
+// - Manos: thumb flick de lado (60-90°) o de frente (0-30°); dos muñecas y palma de tiro, 0-45°.
+const ANG_MEDIDA={1:[0,90],8:[0,90],10:[0,90],11:[0,90],12:[0,90],16:[0,90],2:[60,90],14:[60,90],9:[70,90],
+  13:[0,30],3:[0,60],5:[0,60],4:[0,45],15:[0,45]};
+const ANG_MANO={lateral:[60,90],frontal:[0,30]}; // 6 y 7 (mano guía) y la flexión de muñeca informativa
+const dondeGrabar=([lo,hi])=>lo>=60?"de lado":hi<=30?"de frente":hi<=45?"de frente o en diagonal":"de frente o en diagonal (hasta 60°)";
 function medidas(){
-  if(vistaAct()==="frontal")return medidasFrontal();
+  const a=angAct(),franja=m=>m.id==null||m.id===6||m.id===7?ANG_MANO[m.fam]:ANG_MEDIDA[m.id]||[0,90];
+  let out=[...medidasLateral().map(m=>({...m,fam:"lateral"})),...medidasFrontal().map(m=>({...m,fam:"frontal"}))];
+  // la mano guía se mide de dos maneras: se queda la de la vista más parecida
+  out=out.filter(m=>!(m.id===6||m.id===7||m.id==null)||m.fam===(a<45?"frontal":"lateral"));
+  return out.map(m=>{const f=franja(m),dentro=a>=f[0]&&a<=f[1];
+    if(m.id===11)return{...m,desde:"pase"};
+    if(m.imposible)return dentro?m:{...m,desde:dondeGrabar(f)+" y con el análisis preciso"};
+    if(dentro)return m;
+    return{...m,v:null,mala:false,visto:undefined,c:"no",imposible:true,desde:dondeGrabar(f),
+      how:`Desde este ángulo (unos ${Math.round(a)}°) no se puede medir bien: grábate ${dondeGrabar(f)} (${f[0]}-${f[1]}°).`}});
+}
+function medidasLateral(){
   const est=parseFloat($("#est").value)||175, cmPx=est/S.estPx, {rel,set,dip,apex,follow}=ev,{arm,leg}=S;
   const hayBalon=frames.some(f=>f.bal),rel1=y=>(S.ground-y)/S.estPx;
   const kneeMin=Math.min(...S.knee.slice(0,rel+1));
@@ -772,12 +803,12 @@ function dibujar(){
   if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);const b=fondo.img===f.img&&fondo.bmp?fondo.bmp:ultimaFoto;if(b)ctx.drawImage(b,0,0,W,H)}
   const sc=Math.max(W,H)/640;
   ctx.lineWidth=4*sc;ctx.lineCap="round";
-  SKEL.forEach(([a,b])=>{const p=f.lm[a],q=f.lm[b];const lejos=vistaAct()!=="frontal"&&[a,b].some(i=>(i%2===0)!==(S.leg===1)); // de frente se ven los dos lados
+  SKEL.forEach(([a,b])=>{const p=f.lm[a],q=f.lm[b];const lejos=angAct()>=60&&[a,b].some(i=>(i%2===0)!==(S.leg===1)); // de frente se ven los dos lados
     ctx.strokeStyle=lejos?"rgba(156,192,236,.35)":"#c9d3df";ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()});
   const hi=[[L.hip[S.leg],L.knee[S.leg],L.ank[S.leg],css("--knee")],[L.sh[S.arm],L.el[S.arm],L.wr[S.arm],css("--wrist")]];
   hi.forEach(([a,b,c,col])=>{ctx.strokeStyle=col;ctx.lineWidth=5*sc;ctx.beginPath();ctx.moveTo(f.lm[a].x,f.lm[a].y);ctx.lineTo(f.lm[b].x,f.lm[b].y);ctx.lineTo(f.lm[c].x,f.lm[c].y);ctx.stroke();
     ctx.fillStyle=col;[a,b,c].forEach(i=>{ctx.beginPath();ctx.arc(f.lm[i].x,f.lm[i].y,5*sc,0,7);ctx.fill()})});
-  if(vistaAct()!=="frontal"){const k=f.lm[L.knee[S.leg]];ctx.font=`600 ${15*sc}px sans-serif`;ctx.fillStyle=css("--knee");ctx.fillText(Math.round(S.knee[cur])+"°",k.x+10*sc,k.y)} // de frente la rodilla sale acortada
+  if(angAct()>=60){const k=f.lm[L.knee[S.leg]];ctx.font=`600 ${15*sc}px sans-serif`;ctx.fillStyle=css("--knee");ctx.fillText(Math.round(S.knee[cur])+"°",k.x+10*sc,k.y)} // de frente la rodilla sale acortada
   ctx.font=`600 ${15*sc}px sans-serif`;
   // balón seguido: estela de los últimos 0,3 s y círculo en el fotograma actual
   ctx.fillStyle=css("--accent");for(let i=Math.max(0,cur-Math.round(.3*FPSR));i<cur;i++){const b=frames[i].bal;if(b){ctx.beginPath();ctx.arc(b.x,b.y,2.5*sc,0,7);ctx.fill()}}
@@ -828,8 +859,8 @@ const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, s
  {n:"Rotación exterior de muñeca",fase:5,comb:"todas",r:[[15,null,6,null,0,0]],ej:["Freeze follow-through","Congela la mano 3 segundos tras cada tiro y corrige la muñeca hasta que caiga recta hacia el aro."]},
  {n:"Preparación lenta",fase:0,comb:"todas",r:[[11,null,12,null,0,0]],ej:["Drop de pies a pase rápido","Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión."]},
 ];
-// Variables que este analizador puede llegar a medir en cada vista (las de las manos, 4, 6, 7 y 15,
-// solo en el análisis preciso). Un error entra en la nota de un vídeo si todas sus medidas se toman en esa vista.
+// Variables que este analizador sabe medir, por familia de medidas (las de las manos, 4, 6, 7 y 15, solo en el
+// análisis preciso). Qué se mide de verdad en cada vídeo lo decide el ángulo de la cámara (ANG_MEDIDA).
 const MEDIBLES={lateral:new Set([1,2,6,7,8,9,10,11,12,14,16]),frontal:new Set([3,4,5,6,7,13,15])};
 // Convierte las tablas de Supabase al formato de CAT (solo errores cuyas medidas puede tomar el analizador)
 function catalogoDeSupabase(c){
@@ -866,7 +897,7 @@ function pintarErrores(ms){
   const edadOk=Number.isFinite(edad)&&edad>=6; // sin edad válida no se sabe qué errores tocan: no hay nota
   const cuenta=[],tol=[],sinEv=[],noPosible=[];
   let aplicables=0,comprobados=0; // errores que tocan a este tirador / los que se han podido decidir
-  const M=MEDIBLES[vistaAct()],catV=CAT.filter(e=>e.r.every(r=>M.has(r[0]))); // solo los errores que se ven en esta vista
+  const catV=CAT; // todos: los que no se ven desde este ángulo salen en "desde dónde grabarte"
   if(edadOk)catV.forEach(e=>{
     const mios=e.r.filter(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1));
     const fuera=([v,,,,mn,mx])=>{const m=val[v];if(!m||m.v==null)return null;const x=m.u==="bool"?(m.v?1:0):m.v;
@@ -876,7 +907,7 @@ function pintarErrores(ms){
       const gem=catV.some(o=>o!==e&&o.r.map(r=>r[0]).join()===e.r.map(r=>r[0]).join()&&o.r.some(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1)));
       if(!gem&&e.r.some(r=>fuera(r)))tol.push(e.n);return}
     // con este tipo de vídeo no se puede medir nada de este error (p. ej. hace falta tiro con pase): no cuenta
-    if(mios.every(([v])=>val[v]?.imposible)){noPosible.push(e.n);return}
+    if(mios.every(([v])=>val[v]?.imposible)){noPosible.push({n:e.n,desde:val[mios[0][0]]?.desde});return}
     aplicables++;
     const res=mios.map(r=>({r,g:fuera(r)})),medidos=res.filter(x=>x.g!==null),malos=res.filter(x=>x.g);
     const hay=e.comb==="todas"?medidos.length===res.length&&malos.length===res.length:malos.length>0;
@@ -885,7 +916,7 @@ function pintarErrores(ms){
     const descartado=e.comb==="todas"&&medidos.some(x=>x.g===false);
     if(hay||descartado||medidos.length===res.length)comprobados++;
     if(hay){const grav=malos.reduce((g,x)=>NIV[x.g]>NIV[g]?x.g:g,"leve");cuenta.push({e,grav,malos});return}
-    if(medidos.length<res.length&&!descartado)sinEv.push(`${e.n} (falta: ${[...new Set(res.filter(x=>x.g===null).map(x=>(val[x.r[0]]?.n||"una medida").toLowerCase()))].join("; ")})`);
+    if(medidos.length<res.length&&!descartado)sinEv.push(`${e.n} (falta: ${[...new Set(res.filter(x=>x.g===null).map(x=>(val[x.r[0]]?.n||"una medida").toLowerCase()+(val[x.r[0]]?.desde?`, grábate ${val[x.r[0]].desde}`:"")))].join("; ")})`);
   });
   cuenta.sort((a,b)=>NIV[b.grav]-NIV[a.grav]||a.e.fase-b.e.fase);
   const txt=m=>m.u==="bool"?(m.v?"sí":"no"):fmtN(m.v,m.d)+(m.u==="°"?"°":" "+m.u);
@@ -899,7 +930,7 @@ function pintarErrores(ms){
   const clase=nota==null?"n-warn":nota>=85?"n-ok":nota>=60?"n-warn":"n-bad";
   const sub=!edadOk?"Escribe una edad de 6 años o más: la edad decide qué errores se corrigen."
     :nota==null?`Sin nota: solo se han podido comprobar ${comprobados} de ${aplicables} errores (hace falta al menos la mitad). Revisa la guía de grabación.`
-    :`Sobre 100 · comprobados ${comprobados} de ${aplicables} errores · ${edad} años, ${sexo}. Solo cuentan los errores que se ven en el vídeo ${vistaAct()==="frontal"?"frontal":"lateral"}.`;
+    :`Sobre 100 · comprobados ${comprobados} de ${aplicables} errores · ${edad} años, ${sexo}. Solo cuentan los errores que se ven desde este ángulo (unos ${Math.round(angAct())}°, ${nombreAng(angAct())}).`;
   let h=`<div class="head"><span class="count ${clase}" title="Puntuación técnica sobre 100">${nota??"–"}</span><div><h2 style="margin:0">Puntuación del tiro</h2><p class="hint">${sub}</p><p class="hint cat-origen">${catOrigen==="supabase"?"Catálogo leído de la base de datos.":"Sin conexión: se usa la copia del catálogo que lleva la página."}</p></div></div>`;
   if(cuenta.length){
     h+=`<details id="desglose"${desgloseAbierto?" open":""}><summary>${nota==null?`Ver ${cuenta.length===1?"el fallo detectado":`los ${cuenta.length} fallos detectados`}`:`Ver ${cuenta.length===1?"el fallo que te resta":`los ${cuenta.length} fallos que te restan`} ${100-nota} puntos`}</summary>
@@ -915,8 +946,9 @@ function pintarErrores(ms){
   const malas=ms.filter(m=>m.mala).map(m=>m.n.toLowerCase());
   if(malas.length)extra.push(`<li><b>Se ven mal y no cuentan:</b> ${malas.join("; ")}. Revisa la guía de grabación (luz, distancia, cuerpo entero, móvil quieto).</li>`);
   if(sinEv.length)extra.push(`<li>Sin evaluar: ${sinEv.join(", ")}.</li>`);
-  if(noPosible.length)extra.push(`<li>No se puede comprobar con este tipo de vídeo: ${noPosible.join(", ")}${noPosible.some(n=>["Thumb flick","Rotación exterior de muñeca","Tiro a dos manos"].includes(n))?" (lo que depende de las manos necesita el análisis preciso)":""}.</li>`);
-  extra.push(vistaAct()==="frontal"?`<li>Con un vídeo de frente no se miden la rodilla, el balón ni los tiempos del salto: para esos errores, sube también un vídeo de lado.</li>`:`<li>Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca se miden con un vídeo de frente (la app lo detecta sola, o elige "De frente" en Vista).</li>`);
+  // Desde dónde grabarse para los errores que no se ven desde este ángulo, agrupados
+  const porSitio={};noPosible.forEach(x=>(porSitio[x.desde||"con el análisis preciso (modelo de manos)"]??=[]).push(x.n));
+  Object.entries(porSitio).forEach(([d,ns])=>extra.push(`<li><b>Para corregir también ${ns.join(", ")}:</b> ${d==="pase"?"hace falta un tiro con pase, y la app todavía no lo mide":d.startsWith("con")?"usa el análisis preciso":"grábate "+d}.</li>`));
   h+=`<ul class="side">${extra.join("")}</ul>`;
   $("#errores").innerHTML=h;
   const d=$("#desglose");if(d)d.ontoggle=()=>{desgloseAbierto=d.open};
@@ -1055,11 +1087,11 @@ function cerrarTiro(pico){
   if(crudo.length<5)return; // dispositivo demasiado lento para este tiro
   // fotogramas por segundo reales de este tiro (en directo dependen de lo rápido que vaya el dispositivo)
   const fps=Math.max(5,Math.round((crudo.length-1)/(crudo.at(-1).t-crudo[0].t)));
-  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true,vista:miVideo.vista==="auto"?null:miVideo.vista});
+  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true});
   if(!t)return;
   // En automático, la vista se decide con el primer tiro y vale para toda la grabación (es una sola sesión)
-  if(miVideo.vista==="auto"){const det=vistaDetectada(t.frames);miVideo.vista=det.vista;miVideo.vistaAuto=true;miVideo.vistaDudosa=det.dudosa}
-  Object.assign(t,{vista:miVideo.vista,vistaAuto:!!miVideo.vistaAuto,vistaDudosa:!!miVideo.vistaDudosa});
+  if(miVideo.ang==null){const auto=miVideo.vista==="auto";miVideo.ang=auto?anguloCamara(t.frames):ANG_ELEGIDO[miVideo.vista];miVideo.vistaAuto=auto;miVideo.vista=miVideo.ang<45?"frontal":"lateral"}
+  Object.assign(t,{ang:miVideo.ang,vista:miVideo.vista,vistaAuto:!!miVideo.vistaAuto});
   D.ultPico=pico;D.ultFin=b;tiros.push(t);
   notaDirecto(t);
   if(tiros.length>=MAX_TIROS_DIRECTO)pararDirecto(`Se ha parado solo al llegar a ${MAX_TIROS_DIRECTO} tiros`);
@@ -1104,7 +1136,7 @@ async function pararDirecto(motivo){
   video.pause();estado("");
   tiroAct=-1;verTiro(tiros.length-1);
   if(tiros.length>1)diagnosticoDeTodos();
-  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(miVideo.vistaAuto?"":avisoVista(tiros[0].frames,miVideo.vista))+(motivo?" · "+motivo:"");
+  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(miVideo.vistaAuto?"":avisoVista(tiros[0].frames,miVideo.ang))+(motivo?" · "+motivo:"");
   if(blob){const a=document.createElement("a");a.className="btn small";a.style.marginLeft="10px";a.textContent="Descargar la grabación";a.href=miVideo.url;
     a.download="swishmade-directo."+(D.tipo.includes("mp4")?"mp4":"webm");$("#mode").append(a)}
   if(motivo)hablar(motivo);
@@ -1199,7 +1231,7 @@ async function guardarTiros(){
     const idDe=Object.fromEntries(t.data.map(r=>[r.numero_tiro,r.id_tiro]));
     const med=[],pres=[];
     diag.forEach((d,i)=>{const id_tiro=idDe[i+1];
-      d.ms.filter(m=>m.v!=null&&m.id).forEach(m=>med.push({id_tiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:tiros[i].vista||"lateral"}));
+      d.ms.filter(m=>m.v!=null&&m.id).forEach(m=>med.push({id_tiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:m.fam||"lateral"}));
       d.cuenta.filter(c=>idErr[c.nombre]).forEach(c=>pres.push({id_tiro,id_error:idErr[c.nombre],gravedad:c.grav,mensaje_feedback:c.msg}))});
     if(med.length){const r=await sb.from("medicion").insert(med);if(r.error)throw r.error}
     if(pres.length){const r=await sb.from("presenta").insert(pres);if(r.error)throw r.error}
