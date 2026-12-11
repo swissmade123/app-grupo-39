@@ -120,6 +120,7 @@ label.btn.off{opacity:.5;pointer-events:none}
     <div class="panel">
       <div class="steps">
         <label class="hint">Vista <select id="vista" style="width:auto">
+          <option value="auto">La detecta la app</option>
           <option value="lateral">De lado (lateral)</option>
           <option value="frontal">De frente (frontal)</option></select></label>
         <label class="btn primary" for="file">Subir vídeo<input type="file" id="file" accept="video/*"></label>
@@ -140,7 +141,7 @@ label.btn.off{opacity:.5;pointer-events:none}
         <ul class="side" style="color:inherit">
           <li><b>Móvil quieto</b>: en un trípode o apoyado, nunca en la mano.</li>
           <li><b>De lado</b> (vista lateral): perpendicular a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera.</li>
-          <li><b>De frente</b> (vista frontal): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. De frente se ven el codo, la torsión del tronco y el tiro a dos manos; la rodilla y el ángulo de salida solo se miden de lado. <b>Elige la vista antes de subir o grabar.</b></li>
+          <li><b>De frente</b> (vista frontal): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. De frente se ven el codo, la torsión del tronco y el tiro a dos manos; la rodilla y el ángulo de salida solo se miden de lado. La app detecta sola si el vídeo es de lado o de frente; si se equivoca (por ejemplo, si te grabas en diagonal), elige la vista a mano antes de subir o grabar.</li>
           <li><b>Cuerpo entero y balón</b> dentro del encuadre durante todo el tiro (y el aro, si cabe).</li>
           <li><b>Buena luz y sin contraluz</b>: nada de ventanas o focos detrás del tirador. Solo una persona en el plano.</li>
           <li><b>Hasta 2 minutos</b> por vídeo: de un vídeo más largo solo se miran los 2 primeros minutos.</li>
@@ -423,7 +424,7 @@ async function analizarVideo0(file){
   if(miVideo?.url&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
   miVideo=null; // el vídeo anterior ya no se puede volver a ver
   W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;
-  const vista=$("#vista").value,preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
+  const vistaSel=$("#vista").value,auto=vistaSel==="auto",preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
   try{
     // Rápido: modelo lite y 30 fotogramas por segundo. Preciso: modelo full, todos los fotogramas del archivo y manos.
     landmarker=await cargarModelo(preciso);
@@ -448,13 +449,16 @@ async function analizarVideo0(file){
       const manos=preciso&&detManos?d.poses.map(manosDe):null;
       crudo.push({t,poses:d.poses,balls:d.balls,manos,img:await foto()});
       if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}${preciso?` a ${fpsR} fps reales`:""}: fotograma ${hechos} de ${total}…`,.4+.5*hechos/total)}
-    const t=montarTiro(crudo,v,{fpsR,lento,preciso,vista});
+    const t=montarTiro(crudo,v,{fpsR,lento,preciso,vista:auto?null:vistaSel});
     if(t)tiros.push(t);
   }
   estado("");
   if(!tiros.length){sinVideo("No se ha encontrado a nadie en el vídeo");estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
+  // Vista: la elegida o, en automático, la que se detecta con todos los tiros del vídeo
+  const det=auto?vistaDetectada(tiros.flatMap(t=>t.frames)):null,vista=auto?det.vista:vistaSel;
+  tiros.forEach(t=>{t.vista=vista;t.vistaAuto=auto;t.vistaDudosa=!!det?.dudosa});
   const aviso=(cortado?" · el vídeo dura más de 2 minutos: solo se han mirado los 2 primeros":"")+
-    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+avisoVista(tiros[0].frames,vista);
+    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+(auto?"":avisoVista(tiros[0].frames,vista));
   miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso,vista};
   tiroAct=-1;verTiro(0);
   if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
@@ -473,16 +477,21 @@ function montarTiro(crudo,v,meta){
   frames=fr;FPSR=meta.fpsR;rellenarHuecos();suavizar();
   return{ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",...meta};
 }
-const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.vista==="frontal"?" · vista frontal":" · vista lateral");
+const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.vista==="frontal"?" · vista frontal":" · vista lateral")+(t?.vistaAuto?(t.vistaDudosa?" (detectada, dudosa: si no es, elígela a mano y vuelve a subirlo)":" (detectada)"):"");
 // Vista del tiro que se está viendo (la que eligió el usuario al subir o grabar el vídeo)
 const vistaAct=()=>tiros[tiroAct]?.vista||"lateral";
 // ¿El vídeo parece de lado o de frente? De frente los hombros se ven anchos (unas 0,8 veces el tronco);
 // de lado casi se tapan uno al otro (menos de 0,35). Solo sirve para avisar: manda la vista elegida.
-function vistaParece(fr){
+function anchoHombros(fr){
   const r=fr.filter(f=>!f.hueco&&f.lm).map(f=>{const lm=f.lm,tr=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
     return Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y)/(tr||1)});
-  const m=percentil(r,.5);return m==null?null:m>.55?"frontal":m<.35?"lateral":null;
+  return percentil(r,.5);
 }
+function vistaParece(fr){const m=anchoHombros(fr);return m==null?null:m>.55?"frontal":m<.35?"lateral":null}
+// Vista automática: de frente si los hombros se ven más anchos que 0,45 veces el tronco (el tirador
+// girado menos de unos 35° respecto a la cámara). Entre 0,35 y 0,55 se marca como dudosa.
+function vistaDetectada(fr){const m=anchoHombros(fr);if(m==null)return{vista:"lateral",dudosa:true};
+  return{vista:m>=.45?"frontal":"lateral",dudosa:m>.35&&m<.55}}
 const avisoVista=(fr,vista)=>{const p=vistaParece(fr);return p&&p!==vista?` · ojo: el vídeo parece grabado ${p==="frontal"?"de frente":"de lado"} y has elegido "${vista==="frontal"?"De frente":"De lado"}"`:""};
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
 function verTiro(i){
@@ -907,7 +916,7 @@ function pintarErrores(ms){
   if(malas.length)extra.push(`<li><b>Se ven mal y no cuentan:</b> ${malas.join("; ")}. Revisa la guía de grabación (luz, distancia, cuerpo entero, móvil quieto).</li>`);
   if(sinEv.length)extra.push(`<li>Sin evaluar: ${sinEv.join(", ")}.</li>`);
   if(noPosible.length)extra.push(`<li>No se puede comprobar con este tipo de vídeo: ${noPosible.join(", ")}${noPosible.some(n=>["Thumb flick","Rotación exterior de muñeca","Tiro a dos manos"].includes(n))?" (lo que depende de las manos necesita el análisis preciso)":""}.</li>`);
-  extra.push(vistaAct()==="frontal"?`<li>Con un vídeo de frente no se miden la rodilla, el balón ni los tiempos del salto: para esos errores, sube también un vídeo de lado.</li>`:`<li>Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca se miden con un vídeo de frente (elige "De frente" en Vista).</li>`);
+  extra.push(vistaAct()==="frontal"?`<li>Con un vídeo de frente no se miden la rodilla, el balón ni los tiempos del salto: para esos errores, sube también un vídeo de lado.</li>`:`<li>Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca se miden con un vídeo de frente (la app lo detecta sola, o elige "De frente" en Vista).</li>`);
   h+=`<ul class="side">${extra.join("")}</ul>`;
   $("#errores").innerHTML=h;
   const d=$("#desglose");if(d)d.ontoggle=()=>{desgloseAbierto=d.open};
@@ -1046,8 +1055,11 @@ function cerrarTiro(pico){
   if(crudo.length<5)return; // dispositivo demasiado lento para este tiro
   // fotogramas por segundo reales de este tiro (en directo dependen de lo rápido que vaya el dispositivo)
   const fps=Math.max(5,Math.round((crudo.length-1)/(crudo.at(-1).t-crudo[0].t)));
-  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true,vista:miVideo.vista});
+  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true,vista:miVideo.vista==="auto"?null:miVideo.vista});
   if(!t)return;
+  // En automático, la vista se decide con el primer tiro y vale para toda la grabación (es una sola sesión)
+  if(miVideo.vista==="auto"){const det=vistaDetectada(t.frames);miVideo.vista=det.vista;miVideo.vistaAuto=true;miVideo.vistaDudosa=det.dudosa}
+  Object.assign(t,{vista:miVideo.vista,vistaAuto:!!miVideo.vistaAuto,vistaDudosa:!!miVideo.vistaDudosa});
   D.ultPico=pico;D.ultFin=b;tiros.push(t);
   notaDirecto(t);
   if(tiros.length>=MAX_TIROS_DIRECTO)pararDirecto(`Se ha parado solo al llegar a ${MAX_TIROS_DIRECTO} tiros`);
@@ -1092,7 +1104,7 @@ async function pararDirecto(motivo){
   video.pause();estado("");
   tiroAct=-1;verTiro(tiros.length-1);
   if(tiros.length>1)diagnosticoDeTodos();
-  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+avisoVista(tiros[0].frames,miVideo.vista)+(motivo?" · "+motivo:"");
+  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(miVideo.vistaAuto?"":avisoVista(tiros[0].frames,miVideo.vista))+(motivo?" · "+motivo:"");
   if(blob){const a=document.createElement("a");a.className="btn small";a.style.marginLeft="10px";a.textContent="Descargar la grabación";a.href=miVideo.url;
     a.download="swishmade-directo."+(D.tipo.includes("mp4")?"mp4":"webm");$("#mode").append(a)}
   if(motivo)hablar(motivo);
