@@ -340,10 +340,10 @@ function pintar(){
   // listas
   const puedeBorrar=listo;
   $("#practicas").innerHTML=P.length?`<ul class="list">${P.slice(0,12).map(p=>`<li><span class="d">${p.fecha}</span><span>${esc(p.ejercicio)} · ${p.repeticiones} rep.${p.completado?' <span class="ok">✓</span>':" (sin terminar)"}</span>${puedeBorrar?`<button class="btn ghost small" data-del="${p.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>${P.length>12?`<p class="hint">y ${P.length-12} más.</p>`:""}`:`<div class="empty">Sin prácticas todavía.</div>`;
-  $("#sesiones").innerHTML=S.length?`<ul class="list">${S.slice().reverse().map(s=>`<li><span class="d">${s.fecha}</span><span>${s.anotados}/${s.conAnota} anotados${s.conAnota<s.tiros?` (${s.tiros} tiros)`:""} · puntuación ${fmt(s.puntuacion)} · ${Object.keys(s.errores||{}).length} errores</span>${puedeBorrar?`<button class="btn ghost small" data-del="${s.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>`:`<div class="empty">Sin sesiones todavía.</div>`;
+  $("#sesiones").innerHTML=S.length?`<ul class="list">${S.slice().reverse().map(s=>`<li><span class="d">${s.fecha}</span><span>${s.frontal?"De frente · ":""}${s.anotados}/${s.conAnota} anotados${s.conAnota<s.tiros?` (${s.tiros} tiros)`:""} · puntuación ${fmt(s.puntuacion)} · ${Object.keys(s.errores||{}).length} errores</span>${puedeBorrar?`<button class="btn ghost small" data-del="${s.id}">Borrar</button>`:"<span></span>"}</li>`).join("")}</ul>`:`<div class="empty">Sin sesiones todavía.</div>`;
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>borrar(b.dataset.del,b));
   // tabla accesible
-  $("#datatable").innerHTML=S.length?`<table><thead><tr><th>Fecha</th><th>Tiros</th><th>Anotados</th><th>Puntuación</th>${VARS.map(v=>`<th>${v.n}</th>`).join("")}<th>Errores</th></tr></thead><tbody>${S.map(s=>`<tr><td>${s.fecha}</td><td>${s.tiros}</td><td>${s.anotados}${s.conAnota<s.tiros?` de ${s.conAnota}`:""}</td><td>${fmt(s.puntuacion)}</td>${VARS.map(v=>`<td>${fmt(s.medidas?.[v.k],v.d||0)}</td>`).join("")}<td>${Object.entries(s.errores||{}).map(([e,g])=>esc(e)+" ("+g+")").join(", ")||"–"}</td></tr>`).join("")}</tbody></table>`:"Sin datos.";
+  $("#datatable").innerHTML=S.length?`<table><thead><tr><th>Fecha</th><th>Tiros</th><th>Anotados</th><th>Puntuación</th>${VARS.map(v=>`<th>${v.n}</th>`).join("")}<th>Errores</th></tr></thead><tbody>${S.map(s=>`<tr><td>${s.fecha}${s.frontal?" (de frente)":""}</td><td>${s.tiros}</td><td>${s.anotados}${s.conAnota<s.tiros?` de ${s.conAnota}`:""}</td><td>${fmt(s.puntuacion)}</td>${VARS.map(v=>`<td>${fmt(s.medidas?.[v.k],v.d||0)}</td>`).join("")}<td>${Object.entries(s.errores||{}).map(([e,g])=>esc(e)+" ("+g+")").join(", ")||"–"}</td></tr>`).join("")}</tbody></table>`:"Sin datos.";
 }
 
 
@@ -376,7 +376,8 @@ function resumirSesion(r){
   const medidas={};VARS.forEach(v=>{const vals=T.flatMap(t=>(t.medicion||[]).filter(m=>m.id_variable===cat.idVar[v.bd]).map(m=>Number(m.valor)));
     if(vals.length)medidas[v.k]=vals.reduce((a,b)=>a+b,0)/vals.length});
   return {id:"s"+r.id_sesion,fecha:fechaLocal(r.fecha_hora),tiros:T.length,anotados:T.filter(t=>t.anota).length,conAnota:T.filter(t=>t.anota!=null).length,
-    puntuacion:pts.length?Math.round(pts.reduce((a,b)=>a+b,0)/pts.length):null,errores,medidas,manual:r.ruta_video_lateral===SIN_VIDEO};
+    puntuacion:pts.length?Math.round(pts.reduce((a,b)=>a+b,0)/pts.length):null,errores,medidas,manual:r.ruta_video_lateral===SIN_VIDEO,
+    frontal:!!r.ruta_video_frontal}; // vídeo grabado de frente: su nota solo cuenta los errores que se ven de frente
 }
 
 async function cargarMisDatos(){
@@ -392,7 +393,7 @@ async function cargarMisDatos(){
     // El filtro por id_usuario no es lo que da la seguridad (eso lo hace RLS), pero
     // deja clara la intención y ayuda a la base de datos a usar el índice.
     const [s,q]=await Promise.all([
-      sb.from("sesion").select("id_sesion,fecha_hora,ruta_video_lateral,tiro(numero_tiro,anota,puntuacion_tecnica,medicion(id_variable,valor),presenta(id_error,gravedad))")
+      sb.from("sesion").select("id_sesion,fecha_hora,ruta_video_lateral,ruta_video_frontal,tiro(numero_tiro,anota,puntuacion_tecnica,medicion(id_variable,valor),presenta(id_error,gravedad))")
         .eq("id_usuario",usuario.id).order("fecha_hora"),
       sb.from("practica").select("id_practica,id_ejercicio,fecha,repeticiones_hechas,completado").eq("id_usuario",usuario.id).order("fecha",{ascending:false})]);
     if(s.error)throw s.error;if(q.error)throw q.error;
