@@ -113,13 +113,15 @@ label.btn.off{opacity:.5;pointer-events:none}
 <div class="wrap">
   <header>
     <h1>Analizador <span>de vídeo</span></h1>
-    <p class="sub">Prototipo 2 de la app. Detecta el esqueleto en un vídeo lateral del tiro, encuentra los momentos clave y calcula las medidas que luego usa el diagnóstico. El vídeo no sale de tu dispositivo: se analiza en el navegador.</p>
+    <p class="sub">Prototipo 2 de la app. Detecta el esqueleto en un vídeo lateral del tiro (subido o grabado en directo con la cámara), encuentra los momentos clave y calcula las medidas que luego usa el diagnóstico. El vídeo no sale de tu dispositivo: se analiza en el navegador.</p>
   </header>
 
   <div class="grid">
     <div class="panel">
       <div class="steps">
         <label class="btn primary" for="file">Subir vídeo lateral<input type="file" id="file" accept="video/*"></label>
+        <button class="btn primary" id="directo" type="button">Grabar en directo</button>
+        <label class="hint"><input type="checkbox" id="voz" checked> Decir la nota en voz alta</label>
         <label class="hint">Tipo de análisis <select id="modo" style="width:auto">
           <option value="rapido">Rápido: varios tiros por vídeo</option>
           <option value="preciso">Preciso: un tiro, cámara lenta</option></select></label>
@@ -139,6 +141,7 @@ label.btn.off{opacity:.5;pointer-events:none}
           <li><b>Buena luz y sin contraluz</b>: nada de ventanas o focos detrás del tirador. Solo una persona en el plano.</li>
           <li><b>Hasta 2 minutos</b> por vídeo: de un vídeo más largo solo se miran los 2 primeros minutos.</li>
           <li><b>Cámara lenta</b> (120 o 240 fps) para el análisis preciso: un fotograma pasa de 33 a 4-8 milésimas.</li>
+          <li><b>En directo</b>: deja el móvil en el trípode, pulsa "Grabar en directo" y tira. Tras cada tiro sale (y se dice en voz alta) su nota y el fallo principal. Usa el análisis rápido: con la cámara normal no hay cámara lenta ni modelo de manos. Para la máxima precisión o el thumb flick, graba un vídeo a cámara lenta y súbelo.</li>
           <li><b>Thumb flick</b>: graba desde el lado de la <b>mano guía</b> (si tiras con la derecha, la cámara a tu izquierda), para que se vea esa mano al soltar.</li>
         </ul>
       </details>
@@ -272,6 +275,7 @@ let miVideo=null;   // último vídeo analizado
 // Un vídeo puede tener varios tiros. Cada uno se analiza por separado y guarda su propio
 // estado (fotogramas, momentos marcados a mano y ángulo de salida).
 let tiros=[], tiroAct=0;
+let enDirecto=false;   // grabando y analizando con la cámara (ver "Grabar en directo")
 let analizando=false, cancelar=false; // mientras se analiza no se puede subir otro vídeo; "Cancelar" lo para
 const MAX_VIDEO=120;            // segundos que se miran como mucho en la pasada rápida
 const ANTES=1.4, DESPUES=.8;    // ventana de cada tiro alrededor del punto más alto de la muñeca
@@ -398,7 +402,7 @@ async function analizarVideo(file){
   try{await analizarVideo0(file)}finally{analizando=false;bloquear(false)}
 }
 function bloquear(si){
-  ["#file","#modo","#lento"].forEach(s=>{const el=$(s);if(el)el.disabled=si});
+  ["#file","#modo","#lento","#directo"].forEach(s=>{const el=$(s);if(el)el.disabled=si});
   $("label[for=file]").classList.toggle("off",si);$("#cancelar").hidden=!si;$("#cancelar").disabled=false;$("#tiros").inert=si;pintarGuardar();
 }
 async function analizarVideo0(file){
@@ -407,7 +411,7 @@ async function analizarVideo0(file){
   const url=URL.createObjectURL(file);
   await new Promise((r,j)=>{video.onloadedmetadata=r;video.onerror=()=>{if(video.src===url)j(new Error("formato"))};video.src=url;video.hidden=false});
   video.onerror=null;
-  if(miVideo&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
+  if(miVideo?.url&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
   miVideo=null; // el vídeo anterior ya no se puede volver a ver
   W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;
   const preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
@@ -435,25 +439,32 @@ async function analizarVideo0(file){
       const manos=preciso&&detManos?d.poses.map(manosDe):null;
       crudo.push({t,poses:d.poses,balls:d.balls,manos,img:await foto()});
       if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}${preciso?` a ${fpsR} fps reales`:""}: fotograma ${hechos} de ${total}…`,.4+.5*hechos/total)}
-    let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
-    if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
-    const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
-    fr.forEach((f,i)=>{f.img=crudo[i].img;f.balls=crudo[i].balls;
-      if(crudo[i].manos)f.hands=f.lm?crudo[i].manos[crudo[i].poses.indexOf(f.lm)]||[]:[]});
-    if(fr.filter(f=>f.lm).length<fr.length*.35)continue; // el tirador casi no se ve en su propio tiro: se descarta
-    frames=fr;FPSR=fpsR;rellenarHuecos();suavizar();
-    tiros.push({ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",fpsR,lento,preciso});
+    const t=montarTiro(crudo,v,{fpsR,lento,preciso});
+    if(t)tiros.push(t);
   }
   estado("");
   if(!tiros.length){sinVideo("No se ha encontrado a nadie en el vídeo");estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   const aviso=(cortado?" · el vídeo dura más de 2 minutos: solo se han mirado los 2 primeros":"")+
     (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"");
-  miVideo={url,tiros,W,H,nombre:file.name,guardado:false,aviso};
+  miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso};
   tiroAct=-1;verTiro(0);
   if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
   $("#mode").textContent=modoTxt(tiros[0])+aviso;
 }
-const modoTxt=t=>t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido";
+// De los fotogramas "crudos" de un tramo (todas las personas, candidatos a balón, manos) a un tiro:
+// se sigue solo al tirador, se rellenan los huecos y se suaviza. Lo usan el vídeo subido y el directo.
+// Devuelve null si el tirador casi no se ve en su propio tiro.
+function montarTiro(crudo,v,meta){
+  let k=0;crudo.forEach((f,i)=>{if(Math.abs(f.t-v.pico)<Math.abs(crudo[k].t-v.pico))k=i});
+  if(v.pico===0&&!crudo[k].poses.length)k=crudo.findIndex(f=>f.poses.length); // sin tiro claro: la primera persona
+  const fr=k<0?crudo.map(f=>({t:f.t,lm:null})):seguirTirador(crudo,k);
+  fr.forEach((f,i)=>{f.img=crudo[i].img;f.balls=crudo[i].balls;f.crudo=crudo[i].img?null:crudo[i]; // en directo la foto puede llegar un poco después
+    if(crudo[i].manos)f.hands=f.lm?crudo[i].manos[crudo[i].poses.indexOf(f.lm)]||[]:[]});
+  if(fr.filter(f=>f.lm).length<fr.length*.35)return null;
+  frames=fr;FPSR=meta.fpsR;rellenarHuecos();suavizar();
+  return{ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",...meta};
+}
+const modoTxt=t=>t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido";
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
 function verTiro(i){
   sincronizarTiro();tiroAct=i;const t=tiros[i];
@@ -461,10 +472,10 @@ function verTiro(i){
   ({frames,manual,angPts,angRes}=t);FPSR=t.fpsR||FPS;prepararTodo();mostrarFrame();pintarSelector();
 }
 function pintarSelector(){
-  const el=$("#tiros");el.hidden=source!=="video"||!tiros.length;if(el.hidden)return;
+  const el=$("#tiros");el.hidden=source!=="video"||!tiros.length;if(el.hidden)return;el.inert=enDirecto||analizando;
   const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`,t=tiros[tiroAct];
   el.innerHTML=(tiros.length>1?`<span class="hint">${tiros.length} tiros en el vídeo${tiros.every(t=>t.nota!==undefined)?`, media <b class="media">${mediaNotas()??"–"}</b>`:""}:</span>`+tiros.map((t,i)=>`<button class="btn small" aria-pressed="${i===tiroAct}" data-tiro="${i}" title="Puntuación del tiro">Tiro ${i+1} · ${mmss(t.pico)} · <b class="nota">${t.nota??"–"}</b></button>`).join(""):"")+
-    `<span class="fila"><button class="btn small" id="final" type="button">▶ Ver cómo acaba</button>
+    `<span class="fila"><button class="btn small" id="final" type="button"${miVideo?.url?"":" hidden"}>▶ Ver cómo acaba</button>
      <label class="hint">¿Entró? <select id="anota-act"><option value="">Elige…</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>
      ${tiros.length>1?'<button class="btn small" id="quitar" type="button">Quitar este tiro</button>':""}</span>`;
   el.querySelectorAll("[data-tiro]").forEach(b=>b.onclick=()=>verTiro(+b.dataset.tiro));
@@ -475,7 +486,7 @@ function pintarSelector(){
 // Reproduce el vídeo real desde el inicio del tiro hasta 3 s después del punto más alto,
 // para ver si entra. Esos últimos segundos no se analizan: solo se ven.
 function verFinal(){
-  if(source!=="video"||analizando)return;const t=tiros[tiroAct],fin=Math.min(video.duration,t.pico+3*(t.lento||1)),btn=$("#final");
+  if(source!=="video"||analizando||enDirecto||!miVideo?.url)return;const t=tiros[tiroAct],fin=Math.min(video.duration,t.pico+3*(t.lento||1)),btn=$("#final");
   playing=false;$("#play").textContent="Reproducir";ctx.clearRect(0,0,W,H);btn.disabled=true;
   video.dataset.reproduciendo="1";
   const acabar=()=>{delete video.dataset.reproduciendo;video.removeEventListener("timeupdate",mira);video.removeEventListener("ended",acabar);video.pause();btn.disabled=false;mostrarFrame()};
@@ -663,7 +674,9 @@ function medidas(){
 // ========= Dibujo =========
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
 function dibujar(){
+  if(enDirecto)return; // en directo pinta dibujarDirecto()
   const f=frames[cur];if(!f)return;
+  if(!f.img&&f.crudo?.img)f.img=f.crudo.img;
   ctx.clearRect(0,0,W,H);
   if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);const b=fondo.img===f.img&&fondo.bmp?fondo.bmp:ultimaFoto;if(b)ctx.drawImage(b,0,0,W,H)}
   const sc=Math.max(W,H)/640;
@@ -812,7 +825,7 @@ function prepararTodo(){cur=0;$("#seek").max=frames.length-1;recalcular();cur=ev
 
 // ========= Controles =========
 $("#cancelar").onclick=()=>{cancelar=true;$("#cancelar").disabled=true;estado("Cancelando…",0)};
-$("#file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f&&!analizando)analizarVideo(f).catch(err=>{
+$("#file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f&&!analizando&&!enDirecto)analizarVideo(f).catch(err=>{
   if(err.message==="cancelado"){sinVideo("Análisis cancelado: sube el vídeo otra vez cuando quieras");return}
   console.error(err);estado(err.message==="formato"?"Este navegador no puede abrir este vídeo. Prueba a exportarlo como MP4 (H.264).":"El análisis se ha detenido por un error: "+err.message+". Vuelve a subir el vídeo.",0)})};
 $("#modo").onchange=()=>{$("#lento-box").hidden=$("#modo").value!=="preciso"};
@@ -831,12 +844,169 @@ function sinVideo(txt){
 $("#seek").oninput=e=>{if(!frames.length)return;cur=+e.target.value;mostrarFrame()};
 $("#prev").onclick=()=>{cur=Math.max(0,cur-1);mostrarFrame()};
 $("#next").onclick=()=>{cur=Math.min(frames.length-1,cur+1);mostrarFrame()};
-$("#play").onclick=()=>{if(!frames.length)return;playing=!playing;$("#play").textContent=playing?"Pausa":"Reproducir";if(playing)tick()};
+$("#play").onclick=()=>{if(!frames.length||enDirecto)return;playing=!playing;$("#play").textContent=playing?"Pausa":"Reproducir";if(playing)tick()};
 function tick(){if(!playing)return;cur=(cur+1)%frames.length;mostrarFrame().then(()=>setTimeout(tick,1000/FPS))} // a cámara lenta se ve más despacio, a propósito
-async function mostrarFrame(){if(source==="video"&&!frames[cur]?.img&&!analizando){await seekTo(Math.min(frames[cur].t,video.duration-.001))}dibujar()}
+async function mostrarFrame(){if(enDirecto)return;if(source==="video"&&!frames[cur]?.img&&!analizando&&!miVideo?.directo){await seekTo(Math.min(frames[cur].t,video.duration-.001))}dibujar()}
 const siHay=f=>()=>{if(frames.length){f();renotar()}}; // sin vídeo no hay nada que recalcular
 $("#est").oninput=siHay(recalcular);$("#edad").oninput=siHay(pintarMedidas);$("#sexo").onchange=siHay(pintarMedidas);$("#mano").onchange=siHay(recalcular);
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>frames.length&&dibujar());
+
+// ========= Grabar en directo =========
+// La cámara del móvil o del ordenador se analiza mientras se tira. Cada fotograma pasa por la pose
+// y el detector de balón (modelos del análisis rápido; con la tarjeta gráfica si se puede, para ir
+// más rápido) y se guarda unos segundos. Se usa la misma regla que con un vídeo subido para saber
+// cuándo hay un tiro (una muñeca por encima de la nariz, o por encima del hombro con el codo estirado).
+// Cuando el tiro ha acabado (0,6 s sin "parecer tiro" y 0,8 s después del punto más alto), se cortan
+// los fotogramas de ese tiro y se analizan igual que los de un vídeo: sale la nota y se dice en voz alta.
+// A la vez se graba el vídeo (MediaRecorder) para poder verlo después con "Ver cómo acaba".
+// Al parar, la grabación queda como un vídeo analizado más: se puede revisar tiro a tiro y guardar.
+const MAX_DIRECTO=5*60, MAX_TIROS_DIRECTO=30; // 5 min y 30 tiros: la grabación y las fotos viven en la memoria del navegador
+let D=null;
+const cargarDirecto=()=>tarea("directo","Cargando los modelos del directo, solo la primera vez…",async()=>{
+  const {PoseLandmarker,ObjectDetector}=await vision();
+  const [pose,balon]=[await bajar("pose_landmarker_lite.wasm"),await bajar("efficientdet_lite0.wasm")];
+  // GPU si el navegador la deja usar (unas 2-4 veces más rápido); si no, procesador
+  const crear=async(C,op)=>{try{return await C.createFromOptions(fileset,{...op,baseOptions:{...op.baseOptions,delegate:"GPU"}})}
+    catch(e){console.warn("Sin GPU, se usa el procesador",e);return C.createFromOptions(fileset,{...op,baseOptions:{...op.baseOptions,delegate:"CPU"}})}};
+  const p=await crear(PoseLandmarker,{baseOptions:{modelAssetBuffer:pose},runningMode:"VIDEO",numPoses:3});
+  let b=null;try{b=await crear(ObjectDetector,{baseOptions:{modelAssetBuffer:balon},runningMode:"VIDEO",scoreThreshold:.15,maxResults:4,categoryAllowlist:["sports ball"]})}catch(e){console.warn("Sin detector de balón",e)}
+  return{pose:p,balon:b};
+});
+function hablar(txt){
+  if(!$("#voz").checked||!window.speechSynthesis)return;
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang="es-ES";speechSynthesis.speak(u);
+}
+async function empezarDirecto(){
+  if(enDirecto||analizando)return;
+  if(!navigator.mediaDevices?.getUserMedia){estado("Este navegador no deja usar la cámara desde la página (hace falta abrirla con https y un navegador actualizado).",0);return}
+  hablar("Preparando la cámara"); // en iPhone la voz solo funciona si empieza al pulsar un botón
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}}})}
+  catch(e){estado(e.name==="NotAllowedError"?"No hay permiso para usar la cámara. Dale permiso en el navegador (icono junto a la dirección) y vuelve a pulsar \"Grabar en directo\".":
+    e.name==="NotFoundError"?"No se encuentra ninguna cámara en este dispositivo.":"No se ha podido abrir la cámara: "+e.message,0);return}
+  // Se deja todo como sin vídeo y se pasa a la cámara
+  sinVideo("En directo");playing=false;
+  enDirecto=true;D={stream}; // ya aquí, para poder apagar la cámara si se pulsa "Parar" mientras cargan los modelos
+source="video";tiros=[];tiroAct=-1;
+  miVideo={url:null,clave:"directo"+Date.now(),tiros,W,H,nombre:"",guardado:false,aviso:"",directo:true};
+  $("#directo").textContent="Parar";$("#directo").setAttribute("aria-pressed","true");
+  ["#file","#modo","#lento"].forEach(s=>$(s).disabled=true);$("label[for=file]").classList.add("off");
+  $("#errores").innerHTML='<h2 style="margin:0">En directo</h2><p class="hint">Tira cuando quieras. Tras cada tiro saldrá aquí su nota, con sus fallos y ejercicios. Pulsa "Parar" para revisar los tiros y guardarlos.</p>';
+  video.removeAttribute("src");video.srcObject=stream;video.hidden=false;
+  $("#grabar").open=false;$("#stage").scrollIntoView({behavior:"smooth",block:"start"}); // en el móvil, que se vea la cámara
+  try{await video.play()}catch(e){}
+  await new Promise(r=>{if(video.videoWidth)r();else video.onloadedmetadata=r});
+  W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;miVideo.W=W;miVideo.H=H;
+  let mod;
+  try{mod=await cargarDirecto()}catch(e){console.error(e);await pararDirecto("No se ha podido cargar el modelo de pose en este navegador");return}
+  if(!enDirecto)return; // ha pulsado "Parar" mientras cargaba
+  // Grabación del vídeo, para "Ver cómo acaba" y para descargarlo
+  let rec=null;const chunks=[];
+  const tipo=window.MediaRecorder&&["video/mp4","video/webm;codecs=vp9","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+  if(tipo){try{rec=new MediaRecorder(stream,{mimeType:tipo,videoBitsPerSecond:1.5e6});rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start(1000)}catch(e){rec=null}}
+  D={stream,rec,chunks,tipo,mod,nBalon:0,msBalon:null,sinBalon:false,t0:performance.now(),buf:[],tramo:null,ultPico:-9,ultFin:0,ts:[],aviso:null,
+     timer:setTimeout(()=>pararDirecto("Se ha parado sola a los 5 minutos"),MAX_DIRECTO*1000)};
+  miVideo.nombre="en directo "+new Date().toLocaleString("es-ES",{dateStyle:"short",timeStyle:"short"});
+  hablar("Listo. Tira cuando quieras");
+  programarDirecto();
+}
+const programarDirecto=()=>{if(!enDirecto)return;video.requestVideoFrameCallback?video.requestVideoFrameCallback(pasoDirecto):requestAnimationFrame(pasoDirecto)};
+function pasoDirecto(){
+  if(!enDirecto||!D?.mod)return;
+  try{
+    if(video.readyState>=2){
+      const ahora=performance.now(),t=(ahora-D.t0)/1000;
+      tsClock=Math.max(tsClock+1,Math.round(ahora));
+      const r=D.mod.pose.detectForVideo(video,tsClock);
+      const poses=(r.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
+      let balls=[];
+      // El detector de balón es lo más lento. Si en este dispositivo tarda más de 45 ms por fotograma
+      // (media a partir del fotograma 15), se deja de usar: mejor más fotogramas de pose que balón a 5 fotogramas/s.
+      if(D.mod.balon&&!D.sinBalon){const t1=performance.now(),rb=D.mod.balon.detectForVideo(video,tsClock);
+        if(++D.nBalon>3)D.msBalon=D.msBalon==null?performance.now()-t1:.85*D.msBalon+.15*(performance.now()-t1); // los primeros fotogramas siempre van lentos (arranque)
+        if(D.nBalon>=15&&D.msBalon>45)D.sinBalon=true;
+        balls=(rb.detections||[]).map(d=>{const b=d.boundingBox;return{x:b.originX+b.width/2,y:b.originY+b.height/2,r:(b.width+b.height)/4,s:d.categories?.[0]?.score??0}})}
+      const e={t,poses,balls,img:null};foto().then(b=>{e.img=b});
+      D.buf.push(e);while(D.buf.length&&D.buf[0].t<t-8)D.buf.shift(); // solo los últimos 8 s
+      D.ts.push(t);while(D.ts.length&&D.ts[0]<t-2)D.ts.shift();
+      vigilarTiro(e);
+      dibujarDirecto(e);
+      const fps=D.ts.length>1?Math.round((D.ts.length-1)/(D.ts.at(-1)-D.ts[0])):0;
+      estado(`● En directo · ${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,"0")} · ${tiros.length} ${tiros.length===1?"tiro":"tiros"} · ${fps} fotogramas/s${D.sinBalon?" · sin balón (este dispositivo no llega)":""}${fps&&fps<15?" · va lento: la medida de tiempos será menos fina":""}`,t/MAX_DIRECTO);
+    }
+  }catch(err){console.error(err);pararDirecto("El análisis en directo se ha detenido por un error: "+err.message);return}
+  programarDirecto();
+}
+// Mismo criterio que buscarTiros() con un vídeo, pero fotograma a fotograma
+function vigilarTiro(e){
+  const alto=Math.max(-Infinity,...e.poses.map(manosArriba));
+  if(e.poses.some(pareceTiro)){
+    if(D.tramo&&e.t-D.tramo.fin<=.6){D.tramo.fin=e.t;if(alto>D.tramo.alto){D.tramo.alto=alto;D.tramo.pico=e.t}}
+    else if(!D.tramo)D.tramo={fin:e.t,pico:e.t,alto};
+  }
+  const tr=D.tramo;
+  if(tr&&e.t>tr.fin+.6&&e.t>=tr.pico+DESPUES){D.tramo=null;cerrarTiro(tr.pico)}
+}
+function cerrarTiro(pico){
+  if(pico-D.ultPico<1)return; // dos tiros no pueden estar a menos de 1 s
+  const a=Math.max(pico-ANTES,D.ultFin),b=pico+DESPUES;
+  const crudo=D.buf.filter(f=>f.t>=a&&f.t<=b);
+  if(crudo.length<5)return; // dispositivo demasiado lento para este tiro
+  // fotogramas por segundo reales de este tiro (en directo dependen de lo rápido que vaya el dispositivo)
+  const fps=Math.max(5,Math.round((crudo.length-1)/(crudo.at(-1).t-crudo[0].t)));
+  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true});
+  if(!t)return;
+  D.ultPico=pico;D.ultFin=b;tiros.push(t);
+  notaDirecto(t);
+  if(tiros.length>=MAX_TIROS_DIRECTO)pararDirecto(`Se ha parado solo al llegar a ${MAX_TIROS_DIRECTO} tiros`);
+}
+// Nota del tiro recién hecho: se pinta en el panel de errores, sobre la imagen y se dice en voz alta
+function notaDirecto(t){
+  tiroAct=tiros.length-1;({frames,manual,angPts,angRes}=t);FPSR=t.fpsR;cur=0;
+  series();seguirBalon();eventos();pintarEventos();pintarMedidas();cur=ev.set;pintarSelector();
+  const n=tiros.length,u=ultimo,fallo=u.cuenta[0]?.nombre;
+  D.aviso={hasta:performance.now()+5000,titulo:`Tiro ${n}: ${u.nota??"sin nota"}`,
+    sub:fallo?`Fallo principal: ${fallo}`:u.nota!=null?"Sin fallos en lo que se ve":"Se ve mal: revisa el encuadre y la luz"};
+  hablar(`Tiro ${n}. ${u.nota==null?"Sin nota, se ve mal":u.nota+" puntos"}.${fallo?" "+fallo+".":""}`);
+}
+function dibujarDirecto(e){
+  ctx.clearRect(0,0,W,H);const sc=Math.max(W,H)/640;
+  ctx.lineCap="round";
+  e.poses.forEach(lm=>{const tira=pareceTiro(lm);ctx.lineWidth=(tira?5:3)*sc;ctx.strokeStyle=tira?"#ffd24a":"#c9d3df";
+    SKEL.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(lm[a].x,lm[a].y);ctx.lineTo(lm[b].x,lm[b].y);ctx.stroke()})});
+  ctx.strokeStyle="#ffd24a";ctx.lineWidth=2*sc;e.balls.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,7);ctx.stroke()});
+  const av=D.aviso;
+  if(av&&performance.now()<av.hasta){
+    ctx.font=`700 ${34*sc}px sans-serif`;const w1=ctx.measureText(av.titulo).width;ctx.font=`600 ${17*sc}px sans-serif`;
+    const w=Math.max(w1,ctx.measureText(av.sub).width)+32*sc,x=(W-w)/2,y=H-100*sc;
+    ctx.fillStyle="rgba(10,15,22,.8)";ctx.fillRect(x,y,w,84*sc);ctx.textAlign="center";
+    ctx.fillStyle="#ffd24a";ctx.font=`700 ${34*sc}px sans-serif`;ctx.fillText(av.titulo,W/2,y+40*sc);
+    ctx.fillStyle="#e7ecf2";ctx.font=`600 ${17*sc}px sans-serif`;ctx.fillText(av.sub,W/2,y+70*sc);ctx.textAlign="start";
+  }
+}
+async function pararDirecto(motivo){
+  if(!enDirecto)return;
+  // si se para justo después de tirar, ese último tiro también cuenta
+  if(D?.tramo&&D.buf.length&&D.buf.at(-1).t>=D.tramo.pico+.3){const p=D.tramo.pico;D.tramo=null;cerrarTiro(p)}
+  if(!enDirecto)return; // cerrarTiro ha podido parar al llegar al máximo
+  enDirecto=false;clearTimeout(D?.timer);
+  const blob=await new Promise(r=>{const rec=D?.rec;if(!rec||rec.state==="inactive")return r(null);rec.onstop=()=>r(D.chunks.length?new Blob(D.chunks,{type:D.tipo}):null);rec.stop()});
+  D?.stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;
+  $("#directo").textContent="Grabar en directo";$("#directo").removeAttribute("aria-pressed");
+  ["#file","#modo","#lento"].forEach(s=>$(s).disabled=false);$("label[for=file]").classList.remove("off");
+  if(!tiros.length){const m=(motivo?motivo+". ":"")+"No se ha visto ningún tiro";sinVideo(m);estado("");if(motivo)hablar(motivo);return}
+  if(blob){const url=URL.createObjectURL(blob);miVideo.url=url;miVideo.tipo=D.tipo;
+    await new Promise(r=>{const tm=setTimeout(r,3000);video.onloadedmetadata=()=>{clearTimeout(tm);r()};video.src=url});video.onloadedmetadata=null}
+  video.pause();estado("");
+  tiroAct=-1;verTiro(tiros.length-1);
+  if(tiros.length>1)diagnosticoDeTodos();
+  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(motivo?" · "+motivo:"");
+  if(blob){const a=document.createElement("a");a.className="btn small";a.style.marginLeft="10px";a.textContent="Descargar la grabación";a.href=miVideo.url;
+    a.download="swishmade-directo."+(D.tipo.includes("mp4")?"mp4":"webm");$("#mode").append(a)}
+  if(motivo)hablar(motivo);
+  pintarGuardar();
+}
+$("#directo").onclick=()=>{if(enDirecto)pararDirecto();else empezarDirecto().catch(err=>{console.error(err);estado("No se ha podido empezar el directo: "+err.message,0)})};
 
 // ========= Guardar en Progreso (Supabase) =========
 // Un vídeo es una SESIÓN y cada tiro que se encuentra en él es un TIRO (como en el modelo E-R:
@@ -856,15 +1026,16 @@ function pintarGuardar(){
   $("#g-fuera").hidden=!!usuario;$("#g-dentro").hidden=!usuario;
   if(!usuario)return;
   const demo=source!=="video",hecho=miVideo?.guardado;
-  $("#g-btn").disabled=demo||guardando||!perfil||hecho||analizando;
+  $("#g-btn").disabled=demo||guardando||!perfil||hecho||analizando||enDirecto;
   $("#g-btn").textContent=hecho?"Ya guardado":tiros.length>1?`Guardar los ${tiros.length} tiros`:"Guardar el tiro";
   if(!perfil)$("#g-quien").innerHTML='Te falta el perfil. Rellénalo en <a href="progreso.html">Progreso</a> y vuelve.';
-  else $("#g-quien").textContent=demo?"Sube un vídeo para guardar sus tiros.":
-    `${perfil.nombre}: este vídeo se guardará como una sesión con ${tiros.length} ${tiros.length===1?"tiro":"tiros"}.`;
+  else $("#g-quien").textContent=demo?"Sube un vídeo o graba en directo para guardar tus tiros.":
+    enDirecto?"Grabando en directo: para guardar, pulsa antes \"Parar\".":
+    `${perfil.nombre}: ${miVideo?.directo?"esta grabación en directo":"este vídeo"} se guardará como una sesión con ${tiros.length} ${tiros.length===1?"tiro":"tiros"}.`;
   const caja=$("#g-anotas");
   if(demo||!tiros.length){caja.innerHTML="";caja.dataset.v="";return}
-  if(caja.dataset.v!==miVideo.url+tiros.length){ // solo se redibuja al cambiar de vídeo, para no perder lo elegido
-    caja.dataset.v=miVideo.url+tiros.length;
+  if(caja.dataset.v!==miVideo.clave+tiros.length){ // solo se redibuja al cambiar de vídeo, para no perder lo elegido
+    caja.dataset.v=miVideo.clave+tiros.length;
     caja.innerHTML=tiros.map((t,i)=>`<label class="f">Tiro ${i+1}<select data-anota="${i}"><option value="">¿Entró?</option><option value="1">Sí</option><option value="0">No</option><option value="?">No lo sé</option></select></label>`).join("");
     caja.querySelectorAll("[data-anota]").forEach(sel=>{sel.value=tiros[+sel.dataset.anota].anota;sel.onchange=()=>{tiros[+sel.dataset.anota].anota=sel.value;if(+sel.dataset.anota===tiroAct&&$("#anota-act"))$("#anota-act").value=sel.value}});
   }
