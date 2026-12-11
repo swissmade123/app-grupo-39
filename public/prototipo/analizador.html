@@ -107,6 +107,10 @@ input[type=email],input[type=password]{font:400 .95rem var(--body);padding:7px 8
 .grabar{margin:0 0 10px} .grabar summary{cursor:pointer} .grabar ul{margin:6px 0 0}
 .c-mala{background:var(--bad-bg);color:var(--bad)} td.v s{opacity:.6}
 label.btn.off{opacity:.5;pointer-events:none}
+.desp{position:relative;display:inline-block}
+.menu{position:absolute;top:calc(100% + 4px);left:0;z-index:20;display:flex;flex-direction:column;min-width:220px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:4px}
+.menu button{font:500 .92rem var(--body);text-align:left;background:none;border:0;color:var(--ink);padding:8px 10px;border-radius:6px;cursor:pointer}
+.menu button:hover,.menu button:focus{background:var(--bg)} .menu small{display:block;color:var(--muted);font-size:.78rem}
 #tirador input:disabled,#tirador select:disabled{opacity:.7}
 </style>
 
@@ -119,13 +123,11 @@ label.btn.off{opacity:.5;pointer-events:none}
   <div class="grid">
     <div class="panel">
       <div class="steps">
-        <label class="hint">Vista <select id="vista" style="width:auto">
-          <option value="auto">La detecta la app</option>
-          <option value="lateral">De lado</option>
-          <option value="diagonal">En diagonal (unos 45°)</option>
-          <option value="frontal">De frente</option></select></label>
-        <label class="btn primary" for="file">Subir vídeo<input type="file" id="file" accept="video/*"></label>
-        <button class="btn primary" id="directo" type="button">Grabar en directo</button>
+        <input type="hidden" id="vista" value="lateral"><input type="file" id="file" accept="video/*" hidden>
+        <span class="desp"><button class="btn primary" id="subir" type="button" aria-haspopup="menu" aria-expanded="false">Subir vídeo ▾</button>
+          <span class="menu" id="menu-subir" role="menu" hidden></span></span>
+        <span class="desp"><button class="btn primary" id="directo" type="button" aria-haspopup="menu" aria-expanded="false">Grabar en directo ▾</button>
+          <span class="menu" id="menu-directo" role="menu" hidden></span></span>
         <label class="hint"><input type="checkbox" id="voz" checked> Decir la nota en voz alta</label>
         <label class="hint">Tipo de análisis <select id="modo" style="width:auto">
           <option value="rapido">Rápido: varios tiros por vídeo</option>
@@ -141,10 +143,10 @@ label.btn.off{opacity:.5;pointer-events:none}
         <summary><b>Cómo grabar para que el análisis sea fiable</b></summary>
         <ul class="side" style="color:inherit">
           <li><b>Móvil quieto</b>: en un trípode o apoyado, nunca en la mano.</li>
-          <li><b>Desde cualquier ángulo</b>: la app calcula desde dónde estás grabado (0° = de frente, 90° = de lado) y corrige los errores que se ven desde ahí. Al final te dice desde dónde grabarte para los demás.</li>
+          <li><b>Desde cualquier ángulo</b>: al pulsar "Subir vídeo" o "Grabar en directo" eliges desde dónde estás grabado. La app corrige los errores que se ven desde ahí y al final te dice desde dónde grabarte para los demás.</li>
           <li><b>De lado</b> (60-90°): perpendicular a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera. Hace falta para la rodilla, la catapulta y el ángulo de salida.</li>
           <li><b>De frente</b> (0-30°): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. Hace falta para el codo (tensión de hombro), la torsión y el tiro a dos manos.</li>
-          <li><b>En diagonal</b> (unos 45°): se ven a la vez las alturas y los tiempos (suelta, codo, pausa), la torsión y los dos codos. Si la app se equivoca de ángulo, elígelo a mano en "Vista".</li>
+          <li><b>En diagonal</b> (unos 45°): se ven a la vez las alturas y los tiempos (suelta, codo, pausa), la torsión y los dos codos. </li>
           <li><b>Cuerpo entero y balón</b> dentro del encuadre durante todo el tiro (y el aro, si cabe).</li>
           <li><b>Buena luz y sin contraluz</b>: nada de ventanas o focos detrás del tirador. Solo una persona en el plano.</li>
           <li><b>Hasta 2 minutos</b> por vídeo: de un vídeo más largo solo se miran los 2 primeros minutos.</li>
@@ -415,8 +417,7 @@ async function analizarVideo(file){
   try{await analizarVideo0(file)}finally{analizando=false;bloquear(false)}
 }
 function bloquear(si){
-  ["#file","#modo","#lento","#directo","#vista"].forEach(s=>{const el=$(s);if(el)el.disabled=si});
-  $("label[for=file]").classList.toggle("off",si);$("#cancelar").hidden=!si;$("#cancelar").disabled=false;$("#tiros").inert=si;pintarGuardar();
+  ["#file","#modo","#lento","#directo","#subir"].forEach(s=>{const el=$(s);if(el)el.disabled=si});cerrarMenus();$("#cancelar").hidden=!si;$("#cancelar").disabled=false;$("#tiros").inert=si;pintarGuardar();
 }
 async function analizarVideo0(file){
   playing=false;$("#play").textContent="Reproducir";
@@ -427,7 +428,7 @@ async function analizarVideo0(file){
   if(miVideo?.url&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
   miVideo=null; // el vídeo anterior ya no se puede volver a ver
   W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;
-  const vistaSel=$("#vista").value,auto=vistaSel==="auto",preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
+  const vistaSel=$("#vista").value,preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
   try{
     // Rápido: modelo lite y 30 fotogramas por segundo. Preciso: modelo full, todos los fotogramas del archivo y manos.
     landmarker=await cargarModelo(preciso);
@@ -458,10 +459,10 @@ async function analizarVideo0(file){
   estado("");
   if(!tiros.length){sinVideo("No se ha encontrado a nadie en el vídeo");estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   // Vista: la elegida o, en automático, la que se detecta con todos los tiros del vídeo
-  const angulo=auto?anguloCamara(tiros.flatMap(t=>t.frames)):ANG_ELEGIDO[vistaSel],vista=angulo<45?"frontal":"lateral";
-  tiros.forEach(t=>Object.assign(t,{ang:angulo,vista,vistaAuto:auto}));
+  const angulo=ANG_ELEGIDO[vistaSel]??90,vista=angulo<45?"frontal":"lateral";
+  tiros.forEach(t=>Object.assign(t,{ang:angulo,vista}));
   const aviso=(cortado?" · el vídeo dura más de 2 minutos: solo se han mirado los 2 primeros":"")+
-    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+(auto?"":avisoVista(tiros[0].frames,angulo));
+    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+avisoVista(tiros[0].frames,angulo);
   miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso,vista,ang:angulo};
   tiroAct=-1;verTiro(0);
   if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
@@ -480,29 +481,23 @@ function montarTiro(crudo,v,meta){
   frames=fr;FPSR=meta.fpsR;rellenarHuecos();suavizar();
   return{ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",...meta};
 }
-const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.ang==null?"":` · cámara a unos ${Math.round(t.ang)}° (${nombreAng(t.ang)})${t.vistaAuto?", calculado por la app":""}`);
+const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.ang==null?"":` · cámara a unos ${Math.round(t.ang)}° (${nombreAng(t.ang)})`);
 // ========= Ángulo de la cámara =========
 // 0° = el tirador mira a la cámara (de frente), 90° = la cámara le ve de lado. Cada medida vale
 // solo en una franja de ángulos (ANG_MEDIDA); fuera de ella no se mide y se dice desde dónde grabarse.
 const ANG_ELEGIDO={lateral:90,diagonal:45,frontal:0};
 const nombreAng=a=>a>=60?"de lado":a<=30?"de frente":"en diagonal";
 const angAct=()=>tiros[tiroAct]?.ang??90;
-// Ángulo con los puntos 3D de MediaPipe: giro de la línea de caderas y de la de hombros respecto al plano
-// de la imagen (0° si van de lado a lado de la imagen, 90° si van hacia el fondo). Mediana de todos los
-// fotogramas. Sin puntos 3D, con el ancho aparente de los hombros (de frente, unas 0,8 veces el tronco).
-function anguloCamara(fr){
-  const g=(a,b)=>Math.atan2(Math.abs(b.z-a.z),Math.abs(b.x-a.x))*180/Math.PI;
-  const a=fr.filter(f=>!f.hueco&&f.lm?.w).map(f=>{const w=f.lm.w;return(g(w[23],w[24])+g(w[11],w[12]))/2});
-  if(a.length>=5)return percentil(a,.5);
-  const m=anchoHombros(fr);return m==null?90:Math.acos(Math.min(1,m/.8))*180/Math.PI;
-}
 function anchoHombros(fr){
   const r=fr.filter(f=>!f.hueco&&f.lm).map(f=>{const lm=f.lm,tr=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
     return Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y)/(tr||1)});
   return percentil(r,.5);
 }
 // Si el ángulo se elige a mano y el vídeo parece claramente otro, se avisa
-const avisoVista=(fr,elegido)=>{const a=anguloCamara(fr);return Math.abs(a-elegido)>35?` · ojo: el vídeo parece grabado ${nombreAng(a)} (unos ${Math.round(a)}°), no ${nombreAng(elegido)}`:""};
+// Solo con el ancho de hombros en 2D y con márgenes amplios: de frente pasan de 0,6 veces el tronco, de lado
+// bajan de 0,3. Es un aviso, no cambia nada (la profundidad 3D de MediaPipe falló en un vídeo casi de lado).
+const avisoVista=(fr,elegido)=>{const m=anchoHombros(fr);if(m==null)return"";
+  const p=m>.6?0:m<.3?90:null;return p!=null&&Math.abs(p-elegido)>=45?` · ojo: el vídeo parece grabado ${nombreAng(p)}, no ${nombreAng(elegido)}: si es así, vuelve a subirlo eligiendo bien`:""};
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
 function verTiro(i){
   sincronizarTiro();tiroAct=i;const t=tiros[i];
@@ -1022,8 +1017,8 @@ async function empezarDirecto(){
   enDirecto=true;D={stream}; // ya aquí, para poder apagar la cámara si se pulsa "Parar" mientras cargan los modelos
 source="video";tiros=[];tiroAct=-1;
   miVideo={url:null,clave:"directo"+Date.now(),tiros,W,H,nombre:"",guardado:false,aviso:"",directo:true,vista:$("#vista").value};
-  $("#directo").textContent="Parar";$("#directo").setAttribute("aria-pressed","true");
-  ["#file","#modo","#lento","#vista"].forEach(s=>$(s).disabled=true);$("label[for=file]").classList.add("off");
+  $("#directo").textContent="Parar";$("#directo").setAttribute("aria-haspopup","false");$("#directo").setAttribute("aria-pressed","true");
+  ["#file","#modo","#lento","#subir"].forEach(s=>$(s).disabled=true);cerrarMenus();
   $("#errores").innerHTML='<h2 style="margin:0">En directo</h2><p class="hint">Tira cuando quieras. Tras cada tiro saldrá aquí su nota, con sus fallos y ejercicios. Pulsa "Parar" para revisar los tiros y guardarlos.</p>';
   video.removeAttribute("src");video.srcObject=stream;video.hidden=false;
   $("#grabar").open=false;$("#stage").scrollIntoView({behavior:"smooth",block:"start"}); // en el móvil, que se vea la cámara
@@ -1090,8 +1085,8 @@ function cerrarTiro(pico){
   const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true});
   if(!t)return;
   // En automático, la vista se decide con el primer tiro y vale para toda la grabación (es una sola sesión)
-  if(miVideo.ang==null){const auto=miVideo.vista==="auto";miVideo.ang=auto?anguloCamara(t.frames):ANG_ELEGIDO[miVideo.vista];miVideo.vistaAuto=auto;miVideo.vista=miVideo.ang<45?"frontal":"lateral"}
-  Object.assign(t,{ang:miVideo.ang,vista:miVideo.vista,vistaAuto:!!miVideo.vistaAuto});
+  if(miVideo.ang==null){miVideo.ang=ANG_ELEGIDO[miVideo.vista]??90;miVideo.vista=miVideo.ang<45?"frontal":"lateral"}
+  Object.assign(t,{ang:miVideo.ang,vista:miVideo.vista});
   D.ultPico=pico;D.ultFin=b;tiros.push(t);
   notaDirecto(t);
   if(tiros.length>=MAX_TIROS_DIRECTO)pararDirecto(`Se ha parado solo al llegar a ${MAX_TIROS_DIRECTO} tiros`);
@@ -1128,21 +1123,34 @@ async function pararDirecto(motivo){
   enDirecto=false;clearTimeout(D?.timer);
   const blob=await new Promise(r=>{const rec=D?.rec;if(!rec||rec.state==="inactive")return r(null);rec.onstop=()=>r(D.chunks.length?new Blob(D.chunks,{type:D.tipo}):null);rec.stop()});
   D?.stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;
-  $("#directo").textContent="Grabar en directo";$("#directo").removeAttribute("aria-pressed");
-  ["#file","#modo","#lento","#vista"].forEach(s=>$(s).disabled=false);$("label[for=file]").classList.remove("off");
+  $("#directo").textContent="Grabar en directo ▾";$("#directo").setAttribute("aria-haspopup","menu");$("#directo").removeAttribute("aria-pressed");
+  ["#file","#modo","#lento","#subir"].forEach(s=>$(s).disabled=false);
   if(!tiros.length){const m=(motivo?motivo+". ":"")+"No se ha visto ningún tiro";sinVideo(m);estado("");if(motivo)hablar(motivo);return}
   if(blob){const url=URL.createObjectURL(blob);miVideo.url=url;miVideo.tipo=D.tipo;
     await new Promise(r=>{const tm=setTimeout(r,3000);video.onloadedmetadata=()=>{clearTimeout(tm);r()};video.src=url});video.onloadedmetadata=null}
   video.pause();estado("");
   tiroAct=-1;verTiro(tiros.length-1);
   if(tiros.length>1)diagnosticoDeTodos();
-  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(miVideo.vistaAuto?"":avisoVista(tiros[0].frames,miVideo.ang))+(motivo?" · "+motivo:"");
+  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+avisoVista(tiros[0].frames,miVideo.ang)+(motivo?" · "+motivo:"");
   if(blob){const a=document.createElement("a");a.className="btn small";a.style.marginLeft="10px";a.textContent="Descargar la grabación";a.href=miVideo.url;
     a.download="swishmade-directo."+(D.tipo.includes("mp4")?"mp4":"webm");$("#mode").append(a)}
   if(motivo)hablar(motivo);
   pintarGuardar();
 }
-$("#directo").onclick=()=>{if(enDirecto)pararDirecto();else empezarDirecto().catch(err=>{console.error(err);estado("No se ha podido empezar el directo: "+err.message,0)})};
+// "Subir vídeo" y "Grabar en directo" abren un desplegable para decir desde dónde se graba. La app no lo
+// adivina: con la profundidad que estima MediaPipe salía 57° en un vídeo casi de lado (ver hilo del 11/12).
+const VISTAS=[["lateral","De lado","Rodilla, catapulta, ángulo de salida"],["diagonal","En diagonal (unos 45°)","Alturas y tiempos, torsión, dos manos"],["frontal","De frente","Codo, torsión, dos manos"]];
+function cerrarMenus(){document.querySelectorAll(".menu").forEach(m=>m.hidden=true);document.querySelectorAll(".desp>.btn").forEach(b=>b.setAttribute("aria-expanded","false"))}
+function menuVista(boton,menu,alElegir){
+  menu.innerHTML=VISTAS.map(([v,n,d])=>`<button type="button" role="menuitem" data-v="${v}">${n}<small>${d}</small></button>`).join("");
+  menu.querySelectorAll("button").forEach(b=>b.onclick=e=>{e.stopPropagation();$("#vista").value=b.dataset.v;cerrarMenus();alElegir()});
+  boton.addEventListener("click",e=>{if(boton.getAttribute("aria-haspopup")!=="menu")return;e.stopPropagation();const abrir=menu.hidden;cerrarMenus();
+    if(abrir){menu.hidden=false;boton.setAttribute("aria-expanded","true");menu.querySelector("button").focus()}});
+}
+document.addEventListener("click",cerrarMenus);document.addEventListener("keydown",e=>{if(e.key==="Escape")cerrarMenus()});
+menuVista($("#subir"),$("#menu-subir"),()=>$("#file").click());
+menuVista($("#directo"),$("#menu-directo"),()=>empezarDirecto().catch(err=>{console.error(err);estado("No se ha podido empezar el directo: "+err.message,0)}));
+$("#directo").addEventListener("click",()=>{if(enDirecto)pararDirecto()});
 
 // ========= Guardar en Progreso (Supabase) =========
 // Un vídeo es una SESIÓN y cada tiro que se encuentra en él es un TIRO (como en el modelo E-R:
