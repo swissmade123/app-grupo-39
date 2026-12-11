@@ -113,13 +113,16 @@ label.btn.off{opacity:.5;pointer-events:none}
 <div class="wrap">
   <header>
     <h1>Analizador <span>de vídeo</span></h1>
-    <p class="sub">Prototipo 2 de la app. Detecta el esqueleto en un vídeo lateral del tiro (subido o grabado en directo con la cámara), encuentra los momentos clave y calcula las medidas que luego usa el diagnóstico. El vídeo no sale de tu dispositivo: se analiza en el navegador.</p>
+    <p class="sub">Prototipo 2 de la app. Detecta el esqueleto en un vídeo del tiro grabado de lado o de frente (subido o en directo con la cámara), encuentra los momentos clave y calcula las medidas que luego usa el diagnóstico. El vídeo no sale de tu dispositivo: se analiza en el navegador.</p>
   </header>
 
   <div class="grid">
     <div class="panel">
       <div class="steps">
-        <label class="btn primary" for="file">Subir vídeo lateral<input type="file" id="file" accept="video/*"></label>
+        <label class="hint">Vista <select id="vista" style="width:auto">
+          <option value="lateral">De lado (lateral)</option>
+          <option value="frontal">De frente (frontal)</option></select></label>
+        <label class="btn primary" for="file">Subir vídeo<input type="file" id="file" accept="video/*"></label>
         <button class="btn primary" id="directo" type="button">Grabar en directo</button>
         <label class="hint"><input type="checkbox" id="voz" checked> Decir la nota en voz alta</label>
         <label class="hint">Tipo de análisis <select id="modo" style="width:auto">
@@ -136,7 +139,8 @@ label.btn.off{opacity:.5;pointer-events:none}
         <summary><b>Cómo grabar para que el análisis sea fiable</b></summary>
         <ul class="side" style="color:inherit">
           <li><b>Móvil quieto</b>: en un trípode o apoyado, nunca en la mano.</li>
-          <li><b>De lado y perpendicular</b> a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera.</li>
+          <li><b>De lado</b> (vista lateral): perpendicular a la línea de tiro, a 3-5 m, con la cámara a la altura de la cadera.</li>
+          <li><b>De frente</b> (vista frontal): el móvil detrás del aro, centrado con el tirador y a 1 m de altura. De frente se ven el codo, la torsión del tronco y el tiro a dos manos; la rodilla y el ángulo de salida solo se miden de lado. <b>Elige la vista antes de subir o grabar.</b></li>
           <li><b>Cuerpo entero y balón</b> dentro del encuadre durante todo el tiro (y el aro, si cabe).</li>
           <li><b>Buena luz y sin contraluz</b>: nada de ventanas o focos detrás del tirador. Solo una persona en el plano.</li>
           <li><b>Hasta 2 minutos</b> por vídeo: de un vídeo más largo solo se miran los 2 primeros minutos.</li>
@@ -198,9 +202,9 @@ label.btn.off{opacity:.5;pointer-events:none}
       </div>
       <div class="panel">
         <h2>Medidas del tiro</h2>
-        <p class="hint">Así llegarían a la tabla MEDICIÓN (vista lateral). El diagnóstico las compara con los RANGO.</p>
+        <p class="hint">Así llegarían a la tabla MEDICIÓN, con la vista del vídeo (lateral o frontal). El diagnóstico las compara con los RANGO.</p>
         <div class="tblwrap"><table><thead><tr><th>Variable</th><th>Valor</th><th>Fiabilidad</th></tr></thead><tbody id="meas"></tbody></table></div>
-        <div class="note warn" id="limits"><b>Varios tiros en un vídeo.</b> El analizador busca los momentos en que una muñeca sube por encima de la cabeza (o por encima del hombro con el brazo estirado) y analiza cada uno como un tiro (mira hasta 2 minutos de vídeo). Es a propósito poco exigente: mejor que sobre algún "tiro" que que falte. Un pase por encima de la cabeza, un rebote o alguien que defiende con los brazos arriba también pueden salir: quítalos con "Quitar este tiro". <b>Balón, manos y calidad.</b> El analizador busca el balón en cada fotograma: con él calcula la suelta real (cuando se separa de la mano) y el ángulo de salida; si no lo encuentra, usa la muñeca como antes y el ángulo de salida queda sin medir. En el análisis preciso usa además un modelo de pose más estable y un modelo de manos (21 puntos por mano) para la mano guía y la muñeca de tiro. Las medidas en las que el cuerpo, el balón o la mano se ven mal salen marcadas como "se ve mal" y <b>no cuentan</b> para la nota ni se guardan. Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca necesitan un vídeo de frente, que todavía no se analiza.</div>
+        <div class="note warn" id="limits"><b>Varios tiros en un vídeo.</b> El analizador busca los momentos en que una muñeca sube por encima de la cabeza (o por encima del hombro con el brazo estirado) y analiza cada uno como un tiro (mira hasta 2 minutos de vídeo). Es a propósito poco exigente: mejor que sobre algún "tiro" que que falte. Un pase por encima de la cabeza, un rebote o alguien que defiende con los brazos arriba también pueden salir: quítalos con "Quitar este tiro". <b>Balón, manos y calidad.</b> El analizador busca el balón en cada fotograma: con él calcula la suelta real (cuando se separa de la mano) y el ángulo de salida; si no lo encuentra, usa la muñeca como antes y el ángulo de salida queda sin medir. En el análisis preciso usa además un modelo de pose más estable y un modelo de manos (21 puntos por mano) para la mano guía y la muñeca de tiro. Las medidas en las que el cuerpo, el balón o la mano se ven mal salen marcadas como "se ve mal" y <b>no cuentan</b> para la nota ni se guardan. Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca se miden con un vídeo de frente (Vista: "De frente"); la nota de un vídeo frontal solo cuenta los errores que se ven de frente.</div>
       </div>
     </div>
   </div>
@@ -229,6 +233,11 @@ const SKEL=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,
 
 // ========= Utilidades geométricas =========
 const ang=(a,b,c)=>{const v1=[a.x-b.x,a.y-b.y],v2=[c.x-b.x,c.y-b.y];const d=(v1[0]*v2[0]+v1[1]*v2[1])/(Math.hypot(...v1)*Math.hypot(...v2)||1);return Math.acos(Math.max(-1,Math.min(1,d)))*180/Math.PI};
+const ang3=(a,b,c)=>{const u=[a.x-b.x,a.y-b.y,a.z-b.z],v=[c.x-b.x,c.y-b.y,c.z-b.z];const d=(u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/(Math.hypot(...u)*Math.hypot(...v)||1);return Math.acos(Math.max(-1,Math.min(1,d)))*180/Math.PI};
+const percentil=(a,p)=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(p*s.length))]};
+// Puntos de cada persona en píxeles. En .w van además los mismos 33 puntos en 3D (metros, con el
+// origen en la cadera) que estima MediaPipe: dan la profundidad, que la vista frontal necesita para la torsión.
+const posesDe=res=>(res.landmarks||[]).map((p,i)=>{const lm=p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1}));lm.w=res.worldLandmarks?.[i]?.map(q=>({x:q.x,y:q.y,z:q.z}))||null;return lm});
 const lerp=(a,b,k)=>a+(b-a)*k, smooth=k=>k*k*(3-2*k);
 const fmtN=(n,d=2)=>n==null||isNaN(n)?"–":n.toFixed(d).replace(".",",");
 
@@ -291,7 +300,7 @@ async function detectar(t,esperar=false){ // esperar: solo en la pasada completa
   const antes=video.currentTime;await seekTo(Math.min(t,video.duration-.001));
   if(esperar&&Math.abs(video.currentTime-antes)>1e-3)await cuadroListo();
   tsClock+=Math.round(1000/FPS);const res=landmarker.detectForVideo(video,tsClock);
-  const poses=(res.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
+  const poses=posesDe(res);
   let balls=[];
   if(esperar&&detBalon){ // candidatos a balón: centro y radio en píxeles del fotograma
     const r=detBalon.detectForVideo(video,tsClock);
@@ -402,7 +411,7 @@ async function analizarVideo(file){
   try{await analizarVideo0(file)}finally{analizando=false;bloquear(false)}
 }
 function bloquear(si){
-  ["#file","#modo","#lento","#directo"].forEach(s=>{const el=$(s);if(el)el.disabled=si});
+  ["#file","#modo","#lento","#directo","#vista"].forEach(s=>{const el=$(s);if(el)el.disabled=si});
   $("label[for=file]").classList.toggle("off",si);$("#cancelar").hidden=!si;$("#cancelar").disabled=false;$("#tiros").inert=si;pintarGuardar();
 }
 async function analizarVideo0(file){
@@ -414,7 +423,7 @@ async function analizarVideo0(file){
   if(miVideo?.url&&miVideo.url!==url)URL.revokeObjectURL(miVideo.url);
   miVideo=null; // el vídeo anterior ya no se puede volver a ver
   W=video.videoWidth;H=video.videoHeight;cv.width=W;cv.height=H;$("#stage").style.aspectRatio=W+"/"+H;
-  const preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
+  const vista=$("#vista").value,preciso=$("#modo").value==="preciso",lento=preciso?+$("#lento").value:1;
   try{
     // Rápido: modelo lite y 30 fotogramas por segundo. Preciso: modelo full, todos los fotogramas del archivo y manos.
     landmarker=await cargarModelo(preciso);
@@ -439,14 +448,14 @@ async function analizarVideo0(file){
       const manos=preciso&&detManos?d.poses.map(manosDe):null;
       crudo.push({t,poses:d.poses,balls:d.balls,manos,img:await foto()});
       if(++hechos%3===0)estado(`Analizando ${vent.length>1?vent.length+" tiros":"el tiro"}${preciso?` a ${fpsR} fps reales`:""}: fotograma ${hechos} de ${total}…`,.4+.5*hechos/total)}
-    const t=montarTiro(crudo,v,{fpsR,lento,preciso});
+    const t=montarTiro(crudo,v,{fpsR,lento,preciso,vista});
     if(t)tiros.push(t);
   }
   estado("");
   if(!tiros.length){sinVideo("No se ha encontrado a nadie en el vídeo");estado("No se ha detectado a ninguna persona en el vídeo. Graba de lado, con el cuerpo entero dentro del encuadre y buena luz.",0);return}
   const aviso=(cortado?" · el vídeo dura más de 2 minutos: solo se han mirado los 2 primeros":"")+
-    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"");
-  miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso};
+    (sinTiros?" · no se ha visto ningún tiro claro: se analiza el principio del vídeo":"")+avisoVista(tiros[0].frames,vista);
+  miVideo={url,clave:url,tiros,W,H,nombre:file.name,guardado:false,aviso,vista};
   tiroAct=-1;verTiro(0);
   if(tiros.length>1)diagnosticoDeTodos(); // nota de cada tiro en sus botones
   $("#mode").textContent=modoTxt(tiros[0])+aviso;
@@ -464,7 +473,17 @@ function montarTiro(crudo,v,meta){
   frames=fr;FPSR=meta.fpsR;rellenarHuecos();suavizar();
   return{ini:v.ini,fin:v.fin,pico:v.pico,frames:fr,manual:{},angPts:[],angRes:null,anota:"",...meta};
 }
-const modoTxt=t=>t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido";
+const modoTxt=t=>(t?.directo?"Grabado en directo · análisis rápido":t?.preciso?`Tu vídeo · análisis preciso a ${t.fpsR} fps reales${t.lento>1?` (vídeo ${t.lento} veces más lento)`:""}`:"Tu vídeo · análisis rápido")+(t?.vista==="frontal"?" · vista frontal":" · vista lateral");
+// Vista del tiro que se está viendo (la que eligió el usuario al subir o grabar el vídeo)
+const vistaAct=()=>tiros[tiroAct]?.vista||"lateral";
+// ¿El vídeo parece de lado o de frente? De frente los hombros se ven anchos (unas 0,8 veces el tronco);
+// de lado casi se tapan uno al otro (menos de 0,35). Solo sirve para avisar: manda la vista elegida.
+function vistaParece(fr){
+  const r=fr.filter(f=>!f.hueco&&f.lm).map(f=>{const lm=f.lm,tr=Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
+    return Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y)/(tr||1)});
+  const m=percentil(r,.5);return m==null?null:m>.55?"frontal":m<.35?"lateral":null;
+}
+const avisoVista=(fr,vista)=>{const p=vistaParece(fr);return p&&p!==vista?` · ojo: el vídeo parece grabado ${p==="frontal"?"de frente":"de lado"} y has elegido "${vista==="frontal"?"De frente":"De lado"}"`:""};
 function sincronizarTiro(){const t=tiros[tiroAct];if(t&&source==="video"){t.manual=manual;t.angPts=angPts;t.angRes=angRes}}
 function verTiro(i){
   sincronizarTiro();tiroAct=i;const t=tiros[i];
@@ -508,9 +527,9 @@ function rellenarHuecos(){let last=null;frames.forEach(f=>{f.hueco=!f.lm;if(f.lm
 function suavizar(){
   const sig=Math.max(.8,.02*FPSR),R=Math.ceil(2.5*sig),w=Array.from({length:2*R+1},(_,k)=>Math.exp(-((k-R)**2)/(2*sig*sig)));
   const orig=frames.map(f=>f.lm);
-  frames.forEach((f,i)=>{f.lm=orig[i].map((p,j)=>{let sx=0,sy=0,sw=0;
+  frames.forEach((f,i)=>{const w=orig[i].w;f.lm=orig[i].map((p,j)=>{let sx=0,sy=0,sw=0;
     for(let k=-R;k<=R;k++){const q=orig[i+k];if(!q||frames[i+k].hueco)continue;const ww=w[k+R]*Math.max(.05,q[j].v);sx+=ww*q[j].x;sy+=ww*q[j].y;sw+=ww}
-    return sw?{x:sx/sw,y:sy/sw,v:p.v}:p})});
+    return sw?{x:sx/sw,y:sy/sw,v:p.v}:p});f.lm.w=w}); // los puntos 3D no se suavizan: se usan con un percentil
 }
 
 // ========= Cálculo de series y eventos =========
@@ -527,7 +546,9 @@ function series(){
   const estPx=Math.max(...frames.slice(0,15).map(f=>ground-f.lm[0].y))/.92;
   const dir=Math.sign(frames.slice(0,10).reduce((s,f)=>s+(f.lm[L.toe[leg]].x-f.lm[L.heel[leg]].x),0))||1;
   const knee=frames.map(f=>ang(f.lm[L.hip[leg]],f.lm[L.knee[leg]],f.lm[L.ank[leg]]));
-  const elbow=frames.map(f=>ang(f.lm[L.sh[arm]],f.lm[L.el[arm]],f.lm[L.wr[arm]]));
+  // codo: de frente el brazo se mueve hacia la cámara y en 2D sale acortado, así que se usan los puntos 3D
+  const frontal=vistaAct()==="frontal";
+  const elbow=frames.map(f=>frontal&&f.lm.w?ang3(f.lm.w[L.sh[arm]],f.lm.w[L.el[arm]],f.lm.w[L.wr[arm]]):ang(f.lm[L.sh[arm]],f.lm[L.el[arm]],f.lm[L.wr[arm]]));
   const rel=y=>(ground-y)/estPx;
   const hip=frames.map(f=>rel(f.lm[L.hip[leg]].y)), wrist=frames.map(f=>rel(f.lm[L.wr[arm]].y));
   const shoulder=frames.map(f=>rel(f.lm[L.sh[arm]].y)), elbowH=frames.map(f=>rel(f.lm[L.el[arm]].y));
@@ -629,6 +650,7 @@ function medidasManos(){
   return{dedos:g?del/g>=.5:null,dedosQ:g/n,palma:palN?pal/palN>=.5:null,palmaQ:palN/n,flex,flexQ:flexQ*visTramo([L.el[S.arm]],follow,follow)};
 }
 function medidas(){
+  if(vistaAct()==="frontal")return medidasFrontal();
   const est=parseFloat($("#est").value)||175, cmPx=est/S.estPx, {rel,set,dip,apex,follow}=ev,{arm,leg}=S;
   const hayBalon=frames.some(f=>f.bal),rel1=y=>(S.ground-y)/S.estPx;
   const kneeMin=Math.min(...S.knee.slice(0,rel+1));
@@ -671,6 +693,66 @@ function medidas(){
   return out;
 }
 
+// ========= Vista frontal =========
+// De frente se ven los errores que van de lado a lado (codo, giro del tronco, las dos manos).
+// Lo que se mueve hacia la cámara (flexión de rodilla, ángulo de salida del balón) se ve acortado
+// y daría cifras falsas, así que con un vídeo frontal no se mide.
+function medidasFrontal(){
+  const {rel,set,follow}=ev,{arm}=S,n=frames.length-1,k=Math.max(1,Math.round(.03*FPSR));
+  // +1 si el hombro de tiro queda a la derecha del centro de los hombros en la imagen: así "fuera" es hacia ese lado
+  const fuera=f=>Math.sign(f.lm[L.sh[arm]].x-(f.lm[11].x+f.lm[12].x)/2)||1;
+  // 1) Apertura del codo en el set point: ángulo del antebrazo (codo -> muñeca) con la vertical.
+  //    Positivo si el codo queda por fuera de la muñeca (el valgo natural), negativo si queda por dentro.
+  //    El antebrazo está casi vertical, así que aunque el tirador esté algo girado la cifra cambia poco.
+  const aps=[];for(let i=Math.max(0,set-k);i<=Math.min(n,set+k);i++){const f=frames[i],e=f.lm[L.el[arm]],w=f.lm[L.wr[arm]];
+    if(e.y>w.y)aps.push(Math.atan2((e.x-w.x)*fuera(f),e.y-w.y)*180/Math.PI)}
+  const apertura=aps.length?aps.reduce((a,b)=>a+b,0)/aps.length:null;
+  // 2) Torsión del tronco: ángulo entre la línea de hombros y la de caderas vistas desde arriba, con los
+  //    puntos 3D de MediaPipe. Desde el set point hasta 0,3 s después de soltar (el vuelo). La profundidad
+  //    de MediaPipe tiene ruido, así que se toma el percentil 80 en vez del máximo.
+  const t1=Math.min(n,rel+Math.round(.3*FPSR)),tor=[],giro=(a,b)=>Math.atan2(b.z-a.z,b.x-a.x)*180/Math.PI;
+  for(let i=set;i<=t1;i++){const w=frames[i].lm.w;if(!w||frames[i].hueco)continue;
+    let d=Math.abs(giro(w[11],w[12])-giro(w[23],w[24]))%360;if(d>180)d=360-d;tor.push(d)}
+  const torsion=percentil(tor,.8);
+  // 3) Tiro a dos manos: al soltar los dos codos se estiran (> 140°) y casi igual (< 20° de diferencia).
+  //    En un tiro a una mano el codo guía se queda doblado. Umbrales propuestos: validar con ref.
+  const codo3=(f,l)=>f.lm.w?ang3(f.lm.w[L.sh[l]],f.lm.w[L.el[l]],f.lm.w[L.wr[l]]):ang(f.lm[L.sh[l]],f.lm[L.el[l]],f.lm[L.wr[l]]);
+  let cT=0,cG=0;for(let i=rel;i<=follow;i++){cT=Math.max(cT,codo3(frames[i],arm));cG=Math.max(cG,codo3(frames[i],1-arm))}
+  const simetricos=cT>140&&cG>140&&Math.abs(cT-cG)<20;
+  const out=[
+   {id:13,n:"Apertura del codo en el set point",v:apertura,u:"°",d:0,c:"aprox",q:aps.length?visTramo([L.sh[arm],L.el[arm],L.wr[arm]],set-k,set+k):null,
+    how:"Ángulo del antebrazo con la vertical, visto de frente: positivo si el codo queda por fuera de la muñeca. Por debajo de 5° el codo está forzado hacia dentro. Un codo muy abierto todavía no es un error del catálogo (ref acepta 10-15°).",e:"Tensión de hombro"},
+   {id:5,n:"Giro de los hombros respecto a las caderas",v:torsion,u:"°",d:0,c:"aprox",q:tor.length?visTramo([11,12,23,24],set,t1):null,
+    how:"Línea de hombros frente a línea de caderas vistas desde arriba, con la profundidad que estima MediaPipe (error de unos ±10°), desde el set point hasta 0,3 s tras soltar. Pendiente de comprobar con Kinovea.",e:"Torsión de tronco"},
+   {id:3,n:"Los dos codos se estiran igual al soltar",v:simetricos,u:"bool",c:"aprox",q:visTramo([11,12,13,14,15,16],rel,follow),
+    how:`Codo de tiro ${Math.round(cT)}°, codo guía ${Math.round(cG)}° (lo más estirado tras soltar). Iguales si los dos pasan de 140° y se diferencian menos de 20° (propuesta: validar con ref).`,e:"Tiro a dos manos"},
+  ];
+  // Manos: solo con el modelo de manos (análisis preciso). Experimental.
+  if(frames.some(f=>f.hands)){const m=medidasManosFrontal();
+    out.push({id:4,n:"Las dos muñecas se flexionan al soltar",v:m.dos,u:"bool",c:"aprox",q:m.dosQ,how:"Modelo de manos, 0,2 s tras soltar: los dedos de las dos manos acaban apuntando hacia abajo (la mano guía también ha empujado). Experimental: validar con entrenador.",e:"Tiro a dos manos"},
+      {id:6,n:"Dedos de la mano guía hacia delante al soltar",v:m.dedos,u:"bool",c:"aprox",q:m.palmaQ,how:"Modelo de manos, 0,2 s tras soltar: los dedos de la mano guía apuntan hacia la cámara (hacia el aro) en vez de hacia arriba. Experimental: validar con entrenador.",e:"Thumb flick"},
+      {id:7,n:"La palma guía no queda lateral",v:m.palma,u:"bool",c:"aprox",q:m.palmaQ,how:"Modelo de manos: de frente, una palma guía lateral se ve de canto; si mira a la cámara (al aro), ha empujado. Experimental: validar con entrenador.",e:"Thumb flick"},
+      {id:15,n:"La palma de tiro acaba mirando hacia un lado",v:m.fuera,u:"bool",c:"aprox",q:m.fueraQ,how:"Modelo de manos, 0,2 s tras soltar: la palma de tiro mira hacia un lado en vez de hacia abajo o al aro. Experimental: validar con entrenador.",e:"Rotación exterior de muñeca"});
+  }else[[4,"Las dos muñecas se flexionan al soltar","Tiro a dos manos"],[6,"Dedos de la mano guía hacia delante al soltar","Thumb flick"],[7,"La palma guía no queda lateral","Thumb flick"],[15,"La palma de tiro acaba mirando hacia un lado","Rotación exterior de muñeca"]]
+    .forEach(([id,nom,e])=>out.push({id,n:nom,v:null,u:"bool",c:"no",imposible:true,how:"Solo en el análisis preciso (modelo de manos).",e}));
+  out.forEach(m=>{if(m.v!=null&&m.q!=null&&m.q<UMBRAL_VIS){m.mala=true;m.visto=m.v;m.v=null}});
+  return out;
+}
+// Manos vistas de frente (puntos 3D de cada mano: x a la derecha, y hacia abajo, z hacia el fondo).
+function medidasManosFrontal(){
+  const {rel}=ev,i1=Math.min(frames.length-1,rel+Math.round(.2*FPSR)),n=i1-rel+1;
+  const abajo=p=>((p[8].y-p[5].y)+(p[12].y-p[9].y))/2>0; // índice y corazón apuntan hacia abajo: muñeca flexionada
+  const normal=w=>{const A={x:w[5].x-w[0].x,y:w[5].y-w[0].y,z:w[5].z-w[0].z},B={x:w[17].x-w[0].x,y:w[17].y-w[0].y,z:w[17].z-w[0].z};
+    return{x:A.y*B.z-A.z*B.y,y:A.z*B.x-A.x*B.z,z:A.x*B.y-A.y*B.x}};
+  let nT=0,flT=0,nG=0,flG=0,del=0,pal=0,palN=0,fueraN=0,fueraP=0;
+  for(let i=rel;i<=i1;i++){const a=asignarManos(frames[i]);if(!a)continue;
+    if(a.tiro){nT++;if(abajo(a.tiro.p))flT++;const w=a.tiro.w;if(w){const N=normal(w);fueraN++;if(Math.abs(N.x)>Math.max(Math.abs(N.y),Math.abs(N.z)))fueraP++}}
+    if(a.guia){nG++;if(abajo(a.guia.p))flG++;const w=a.guia.w;if(w){const N=normal(w);palN++;if(Math.abs(N.z)>Math.abs(N.x))pal++;
+      const fz=-((w[8].z-w[5].z)+(w[12].z-w[9].z))/2,fy=-((w[8].y-w[5].y)+(w[12].y-w[9].y))/2;if(fz>Math.max(fy,0))del++}}}
+  return{dos:nT&&nG?flT/nT>=.5&&flG/nG>=.5:null,dosQ:Math.min(nT,nG)/n,dedos:palN?del/palN>=.5:null,palma:palN?pal/palN>=.5:null,palmaQ:palN/n,
+    fuera:fueraN?fueraP/fueraN>=.5:null,fueraQ:fueraN/n};
+}
+
 // ========= Dibujo =========
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
 function dibujar(){
@@ -681,12 +763,13 @@ function dibujar(){
   if(source==="video"&&f.img&&!video.dataset.reproduciendo){pedirFondo(f.img);const b=fondo.img===f.img&&fondo.bmp?fondo.bmp:ultimaFoto;if(b)ctx.drawImage(b,0,0,W,H)}
   const sc=Math.max(W,H)/640;
   ctx.lineWidth=4*sc;ctx.lineCap="round";
-  SKEL.forEach(([a,b])=>{const p=f.lm[a],q=f.lm[b];const lejos=[a,b].some(i=>(i%2===0)!==(S.leg===1));
+  SKEL.forEach(([a,b])=>{const p=f.lm[a],q=f.lm[b];const lejos=vistaAct()!=="frontal"&&[a,b].some(i=>(i%2===0)!==(S.leg===1)); // de frente se ven los dos lados
     ctx.strokeStyle=lejos?"rgba(156,192,236,.35)":"#c9d3df";ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()});
   const hi=[[L.hip[S.leg],L.knee[S.leg],L.ank[S.leg],css("--knee")],[L.sh[S.arm],L.el[S.arm],L.wr[S.arm],css("--wrist")]];
   hi.forEach(([a,b,c,col])=>{ctx.strokeStyle=col;ctx.lineWidth=5*sc;ctx.beginPath();ctx.moveTo(f.lm[a].x,f.lm[a].y);ctx.lineTo(f.lm[b].x,f.lm[b].y);ctx.lineTo(f.lm[c].x,f.lm[c].y);ctx.stroke();
     ctx.fillStyle=col;[a,b,c].forEach(i=>{ctx.beginPath();ctx.arc(f.lm[i].x,f.lm[i].y,5*sc,0,7);ctx.fill()})});
-  const k=f.lm[L.knee[S.leg]];ctx.font=`600 ${15*sc}px sans-serif`;ctx.fillStyle=css("--knee");ctx.fillText(Math.round(S.knee[cur])+"°",k.x+10*sc,k.y);
+  if(vistaAct()!=="frontal"){const k=f.lm[L.knee[S.leg]];ctx.font=`600 ${15*sc}px sans-serif`;ctx.fillStyle=css("--knee");ctx.fillText(Math.round(S.knee[cur])+"°",k.x+10*sc,k.y)} // de frente la rodilla sale acortada
+  ctx.font=`600 ${15*sc}px sans-serif`;
   // balón seguido: estela de los últimos 0,3 s y círculo en el fotograma actual
   ctx.fillStyle=css("--accent");for(let i=Math.max(0,cur-Math.round(.3*FPSR));i<cur;i++){const b=frames[i].bal;if(b){ctx.beginPath();ctx.arc(b.x,b.y,2.5*sc,0,7);ctx.fill()}}
   if(f.bal){ctx.strokeStyle="#ffd24a";ctx.lineWidth=2.5*sc;ctx.beginPath();ctx.arc(f.bal.x,f.bal.y,f.bal.r,0,7);ctx.stroke()}
@@ -712,12 +795,12 @@ function pintarMedidas(){
     return`<tr><td>${m.n}<small>${m.how}${cal} Sirve para: ${m.e}.${m.mala?" <b>No se tiene en cuenta.</b>":""}</small></td><td class="v">${m.mala?`<s>${val}</s>`:val}</td><td><span class="chip ${ch[0]}">${ch[1]}</span></td></tr>`}).join("");
   pintarErrores(ms);
 }
-// ========= Errores detectados: mismas reglas que "Diagnóstico del tiro" (solo errores de vista lateral) =========
+// ========= Errores detectados: mismas reglas que "Diagnóstico del tiro" (con los errores que se ven en la vista del vídeo) =========
 // El catálogo (errores, rangos y ejercicios) se lee de Supabase al abrir la página (catalogo.js).
 // CAT de abajo es solo la copia de respaldo para cuando no hay conexión; si cambia un rango,
 // se cambia en Supabase con una migración nueva y aquí no hace falta tocar nada.
 // PASO (cuánto hay que salirse de la zona para subir de gravedad) aún no está en la base de datos.
-const PASO={1:5,2:10,8:.1,9:4,12:.05,16:.05};
+const PASO={1:5,2:10,5:10,8:.1,9:4,12:.05,13:5,16:.05}; // 5 (torsión) y 13 (apertura del codo): propuesta, validar con ref
 const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
 let catOrigen="copia"; // "supabase" cuando se ha leído de la base de datos
 const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
@@ -730,14 +813,19 @@ const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, s
  {n:"Arco plano",fase:3,comb:"alguna",r:[[9,null,6,null,45,null],[10,null,6,null,0,0]],ej:["Tiro por encima de red o escoba","Pon un obstáculo alto delante o tira sentado en el suelo para obligarte a dar parábola."]},
  {n:"Suelta baja",fase:3,comb:"todas",r:[[16,"masculino",17,null,1.2,null]],ej:null},
  {n:"Thumb flick",fase:5,comb:"alguna",r:[[6,null,12,16,0,0],[7,null,12,16,0,0]],ej:["Shadow shooting con moneda","Sujeta una moneda entre el pulgar y el índice de la mano guía y haz el gesto. Si la moneda cae, la mano guía ha empujado."]},
+ {n:"Tiro a dos manos",fase:3,comb:"todas",r:[[3,null,6,null,0,0],[4,null,6,null,0,0]],ej:["Form shooting a una mano","A 1 metro del aro, tira solo con la mano dominante. La mano guía va escondida en la espalda."]},
+ {n:"Torsión de tronco",fase:4,comb:"todas",r:[[5,null,6,null,null,30]],ej:["Tiro sobre la línea de banda","Pies y hombros alineados con una línea del suelo. Salta en vertical, sin girar."]},
+ {n:"Tensión de hombro",fase:2,comb:"todas",r:[[13,null,6,null,5,null]],ej:["Index target","Deja el codo algo abierto (10-15° hacia fuera) y céntrate en que solo el índice acabe apuntando al centro del aro."]},
+ {n:"Rotación exterior de muñeca",fase:5,comb:"todas",r:[[15,null,6,null,0,0]],ej:["Freeze follow-through","Congela la mano 3 segundos tras cada tiro y corrige la muñeca hasta que caiga recta hacia el aro."]},
  {n:"Preparación lenta",fase:0,comb:"todas",r:[[11,null,12,null,0,0]],ej:["Drop de pies a pase rápido","Cuando el pase toca tus manos, ya tienes que estar cayendo a la posición de flexión."]},
 ];
-// Variables que este analizador puede llegar a medir (6 y 7, la mano guía, solo en el análisis preciso)
-const MEDIBLES=new Set([1,2,6,7,8,9,10,11,12,14,16]);
+// Variables que este analizador puede llegar a medir en cada vista (las de las manos, 4, 6, 7 y 15,
+// solo en el análisis preciso). Un error entra en la nota de un vídeo si todas sus medidas se toman en esa vista.
+const MEDIBLES={lateral:new Set([1,2,6,7,8,9,10,11,12,14,16]),frontal:new Set([3,4,5,6,7,13,15])};
 // Convierte las tablas de Supabase al formato de CAT (solo errores cuyas medidas puede tomar el analizador)
 function catalogoDeSupabase(c){
   const ej=Object.fromEntries(c.ejercicio.map(j=>[j.id_ejercicio,j]));
-  return c.error.filter(e=>c.rango.filter(r=>r.id_error===e.id_error).every(r=>MEDIBLES.has(r.id_variable))).map(e=>{
+  return c.error.filter(e=>{const vs=c.rango.filter(r=>r.id_error===e.id_error).map(r=>r.id_variable);return Object.values(MEDIBLES).some(M=>vs.every(v=>M.has(v)))}).map(e=>{
     const prim=c.se_corrige_con.filter(s=>s.id_error===e.id_error).sort((a,b)=>a.prioridad-b.prioridad)[0];
     const j=prim&&ej[prim.id_ejercicio];
     return{id:e.id_error,n:e.nombre,fase:Math.max(0,FASES.indexOf(e.fase_tiro)),comb:e.combinacion,
@@ -769,22 +857,26 @@ function pintarErrores(ms){
   const edadOk=Number.isFinite(edad)&&edad>=6; // sin edad válida no se sabe qué errores tocan: no hay nota
   const cuenta=[],tol=[],sinEv=[],noPosible=[];
   let aplicables=0,comprobados=0; // errores que tocan a este tirador / los que se han podido decidir
-  if(edadOk)CAT.forEach(e=>{
+  const M=MEDIBLES[vistaAct()],catV=CAT.filter(e=>e.r.every(r=>M.has(r[0]))); // solo los errores que se ven en esta vista
+  if(edadOk)catV.forEach(e=>{
     const mios=e.r.filter(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1));
     const fuera=([v,,,,mn,mx])=>{const m=val[v];if(!m||m.v==null)return null;const x=m.u==="bool"?(m.v?1:0):m.v;
       let ex=0;if(mn!=null&&x<mn)ex=mn-x;if(mx!=null&&x>mx)ex=x-mx;if(ex<=0)return false;
       return m.u==="bool"?"moderada":ex<=PASO[v]?"leve":ex<=2*PASO[v]?"moderada":"grave"};
     if(!mios.length){
-      const gem=CAT.some(o=>o!==e&&o.r.map(r=>r[0]).join()===e.r.map(r=>r[0]).join()&&o.r.some(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1)));
+      const gem=catV.some(o=>o!==e&&o.r.map(r=>r[0]).join()===e.r.map(r=>r[0]).join()&&o.r.some(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1)));
       if(!gem&&e.r.some(r=>fuera(r)))tol.push(e.n);return}
     // con este tipo de vídeo no se puede medir nada de este error (p. ej. hace falta tiro con pase): no cuenta
     if(mios.every(([v])=>val[v]?.imposible)){noPosible.push(e.n);return}
     aplicables++;
     const res=mios.map(r=>({r,g:fuera(r)})),medidos=res.filter(x=>x.g!==null),malos=res.filter(x=>x.g);
     const hay=e.comb==="todas"?medidos.length===res.length&&malos.length===res.length:malos.length>0;
-    if(hay||medidos.length===res.length)comprobados++;
+    // Con "todas", si una de sus medidas ya está bien, el error queda descartado aunque falte otra
+    // (p. ej. tiro a dos manos en el análisis rápido: si los codos no se estiran igual, no hay error).
+    const descartado=e.comb==="todas"&&medidos.some(x=>x.g===false);
+    if(hay||descartado||medidos.length===res.length)comprobados++;
     if(hay){const grav=malos.reduce((g,x)=>NIV[x.g]>NIV[g]?x.g:g,"leve");cuenta.push({e,grav,malos});return}
-    if(medidos.length<res.length)sinEv.push(`${e.n} (falta: ${[...new Set(res.filter(x=>x.g===null).map(x=>(val[x.r[0]]?.n||"una medida").toLowerCase()))].join("; ")})`);
+    if(medidos.length<res.length&&!descartado)sinEv.push(`${e.n} (falta: ${[...new Set(res.filter(x=>x.g===null).map(x=>(val[x.r[0]]?.n||"una medida").toLowerCase()))].join("; ")})`);
   });
   cuenta.sort((a,b)=>NIV[b.grav]-NIV[a.grav]||a.e.fase-b.e.fase);
   const txt=m=>m.u==="bool"?(m.v?"sí":"no"):fmtN(m.v,m.d)+(m.u==="°"?"°":" "+m.u);
@@ -798,7 +890,7 @@ function pintarErrores(ms){
   const clase=nota==null?"n-warn":nota>=85?"n-ok":nota>=60?"n-warn":"n-bad";
   const sub=!edadOk?"Escribe una edad de 6 años o más: la edad decide qué errores se corrigen."
     :nota==null?`Sin nota: solo se han podido comprobar ${comprobados} de ${aplicables} errores (hace falta al menos la mitad). Revisa la guía de grabación.`
-    :`Sobre 100 · comprobados ${comprobados} de ${aplicables} errores · ${edad} años, ${sexo}. Solo cuentan los errores que se ven en el vídeo lateral.`;
+    :`Sobre 100 · comprobados ${comprobados} de ${aplicables} errores · ${edad} años, ${sexo}. Solo cuentan los errores que se ven en el vídeo ${vistaAct()==="frontal"?"frontal":"lateral"}.`;
   let h=`<div class="head"><span class="count ${clase}" title="Puntuación técnica sobre 100">${nota??"–"}</span><div><h2 style="margin:0">Puntuación del tiro</h2><p class="hint">${sub}</p><p class="hint cat-origen">${catOrigen==="supabase"?"Catálogo leído de la base de datos.":"Sin conexión: se usa la copia del catálogo que lleva la página."}</p></div></div>`;
   if(cuenta.length){
     h+=`<details id="desglose"${desgloseAbierto?" open":""}><summary>${nota==null?`Ver ${cuenta.length===1?"el fallo detectado":`los ${cuenta.length} fallos detectados`}`:`Ver ${cuenta.length===1?"el fallo que te resta":`los ${cuenta.length} fallos que te restan`} ${100-nota} puntos`}</summary>
@@ -814,8 +906,8 @@ function pintarErrores(ms){
   const malas=ms.filter(m=>m.mala).map(m=>m.n.toLowerCase());
   if(malas.length)extra.push(`<li><b>Se ven mal y no cuentan:</b> ${malas.join("; ")}. Revisa la guía de grabación (luz, distancia, cuerpo entero, móvil quieto).</li>`);
   if(sinEv.length)extra.push(`<li>Sin evaluar: ${sinEv.join(", ")}.</li>`);
-  if(noPosible.length)extra.push(`<li>No se puede comprobar con este tipo de vídeo: ${noPosible.join(", ")}${noPosible.includes("Thumb flick")?" (el thumb flick necesita el análisis preciso)":""}.</li>`);
-  extra.push(`<li>Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca necesitan un vídeo de frente (todavía no se analiza).</li>`);
+  if(noPosible.length)extra.push(`<li>No se puede comprobar con este tipo de vídeo: ${noPosible.join(", ")}${noPosible.some(n=>["Thumb flick","Rotación exterior de muñeca","Tiro a dos manos"].includes(n))?" (lo que depende de las manos necesita el análisis preciso)":""}.</li>`);
+  extra.push(vistaAct()==="frontal"?`<li>Con un vídeo de frente no se miden la rodilla, el balón ni los tiempos del salto: para esos errores, sube también un vídeo de lado.</li>`:`<li>Tiro a dos manos, torsión, tensión de hombro y rotación de muñeca se miden con un vídeo de frente (elige "De frente" en Vista).</li>`);
   h+=`<ul class="side">${extra.join("")}</ul>`;
   $("#errores").innerHTML=h;
   const d=$("#desglose");if(d)d.ontoggle=()=>{desgloseAbierto=d.open};
@@ -834,9 +926,9 @@ function sinVideo(txt){
   source="nada";frames=[];tiros=[];miVideo=null;ultimo=null;playing=false;$("#play").textContent="Reproducir";$("#tiros").hidden=true;
   video.pause();video.hidden=true;estado("");W=1280;H=720;cv.width=W;cv.height=H;$("#stage").style.aspectRatio="16/9";
   ctx.fillStyle=css("--stage");ctx.fillRect(0,0,W,H);ctx.fillStyle="#9aa7b6";ctx.font="600 34px sans-serif";ctx.textAlign="center";
-  ctx.fillText("Sube un vídeo lateral de tu tiro",W/2,H/2);ctx.textAlign="start";
+  ctx.fillText("Sube un vídeo de tu tiro",W/2,H/2);ctx.textAlign="start";
   $("#mode").textContent=txt||"Todavía no hay vídeo";$("#seek").max=0;$("#seek").value=0;$("#time").textContent="";
-  $("#errores").innerHTML='<h2 style="margin:0">Puntuación del tiro</h2><p class="hint">Sube un vídeo lateral de tu tiro (mira antes cómo grabarlo) y aquí verás la nota, los errores y el ejercicio para cada uno.</p>';
+  $("#errores").innerHTML='<h2 style="margin:0">Puntuación del tiro</h2><p class="hint">Sube un vídeo de tu tiro, de lado o de frente (mira antes cómo grabarlo) y aquí verás la nota, los errores y el ejercicio para cada uno.</p>';
   $("#meas").innerHTML='<tr><td colspan="3" class="hint">Aparecerán al analizar un vídeo.</td></tr>';
   $("#events").innerHTML='<p class="hint">Aparecerán al analizar un vídeo.</p>';
   pintarGuardar();
@@ -888,9 +980,9 @@ async function empezarDirecto(){
   sinVideo("En directo");playing=false;
   enDirecto=true;D={stream}; // ya aquí, para poder apagar la cámara si se pulsa "Parar" mientras cargan los modelos
 source="video";tiros=[];tiroAct=-1;
-  miVideo={url:null,clave:"directo"+Date.now(),tiros,W,H,nombre:"",guardado:false,aviso:"",directo:true};
+  miVideo={url:null,clave:"directo"+Date.now(),tiros,W,H,nombre:"",guardado:false,aviso:"",directo:true,vista:$("#vista").value};
   $("#directo").textContent="Parar";$("#directo").setAttribute("aria-pressed","true");
-  ["#file","#modo","#lento"].forEach(s=>$(s).disabled=true);$("label[for=file]").classList.add("off");
+  ["#file","#modo","#lento","#vista"].forEach(s=>$(s).disabled=true);$("label[for=file]").classList.add("off");
   $("#errores").innerHTML='<h2 style="margin:0">En directo</h2><p class="hint">Tira cuando quieras. Tras cada tiro saldrá aquí su nota, con sus fallos y ejercicios. Pulsa "Parar" para revisar los tiros y guardarlos.</p>';
   video.removeAttribute("src");video.srcObject=stream;video.hidden=false;
   $("#grabar").open=false;$("#stage").scrollIntoView({behavior:"smooth",block:"start"}); // en el móvil, que se vea la cámara
@@ -918,7 +1010,7 @@ function pasoDirecto(){
       const ahora=performance.now(),t=(ahora-D.t0)/1000;
       tsClock=Math.max(tsClock+1,Math.round(ahora));
       const r=D.mod.pose.detectForVideo(video,tsClock);
-      const poses=(r.landmarks||[]).map(p=>p.map(q=>({x:q.x*W,y:q.y*H,v:q.visibility??1})));
+      const poses=posesDe(r);
       let balls=[];
       // El detector de balón es lo más lento. Si en este dispositivo tarda más de 45 ms por fotograma
       // (media a partir del fotograma 15), se deja de usar: mejor más fotogramas de pose que balón a 5 fotogramas/s.
@@ -954,7 +1046,7 @@ function cerrarTiro(pico){
   if(crudo.length<5)return; // dispositivo demasiado lento para este tiro
   // fotogramas por segundo reales de este tiro (en directo dependen de lo rápido que vaya el dispositivo)
   const fps=Math.max(5,Math.round((crudo.length-1)/(crudo.at(-1).t-crudo[0].t)));
-  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true});
+  const t=montarTiro(crudo,{ini:crudo[0].t,fin:crudo.at(-1).t,pico},{fpsR:fps,lento:1,preciso:false,directo:true,vista:miVideo.vista});
   if(!t)return;
   D.ultPico=pico;D.ultFin=b;tiros.push(t);
   notaDirecto(t);
@@ -993,14 +1085,14 @@ async function pararDirecto(motivo){
   const blob=await new Promise(r=>{const rec=D?.rec;if(!rec||rec.state==="inactive")return r(null);rec.onstop=()=>r(D.chunks.length?new Blob(D.chunks,{type:D.tipo}):null);rec.stop()});
   D?.stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;
   $("#directo").textContent="Grabar en directo";$("#directo").removeAttribute("aria-pressed");
-  ["#file","#modo","#lento"].forEach(s=>$(s).disabled=false);$("label[for=file]").classList.remove("off");
+  ["#file","#modo","#lento","#vista"].forEach(s=>$(s).disabled=false);$("label[for=file]").classList.remove("off");
   if(!tiros.length){const m=(motivo?motivo+". ":"")+"No se ha visto ningún tiro";sinVideo(m);estado("");if(motivo)hablar(motivo);return}
   if(blob){const url=URL.createObjectURL(blob);miVideo.url=url;miVideo.tipo=D.tipo;
     await new Promise(r=>{const tm=setTimeout(r,3000);video.onloadedmetadata=()=>{clearTimeout(tm);r()};video.src=url});video.onloadedmetadata=null}
   video.pause();estado("");
   tiroAct=-1;verTiro(tiros.length-1);
   if(tiros.length>1)diagnosticoDeTodos();
-  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+(motivo?" · "+motivo:"");
+  $("#mode").innerHTML="";$("#mode").textContent=modoTxt(tiros[0])+avisoVista(tiros[0].frames,miVideo.vista)+(motivo?" · "+motivo:"");
   if(blob){const a=document.createElement("a");a.className="btn small";a.style.marginLeft="10px";a.textContent="Descargar la grabación";a.href=miVideo.url;
     a.download="swishmade-directo."+(D.tipo.includes("mp4")?"mp4":"webm");$("#mode").append(a)}
   if(motivo)hablar(motivo);
@@ -1011,14 +1103,17 @@ $("#directo").onclick=()=>{if(enDirecto)pararDirecto();else empezarDirecto().cat
 // ========= Guardar en Progreso (Supabase) =========
 // Un vídeo es una SESIÓN y cada tiro que se encuentra en él es un TIRO (como en el modelo E-R:
 // SESIÓN contiene TIRO). Se guarda:
-//   sesion   -> ruta_video_lateral = nombre del archivo (el vídeo NO se sube: se analiza aquí)
+//   sesion   -> nombre del archivo en ruta_video_lateral o, si es de frente, en ruta_video_frontal
+//               (el vídeo NO se sube: se analiza aquí). ruta_video_lateral es obligatoria en la base de
+//               datos, así que una sesión solo frontal lleva SIN_LATERAL, como las antiguas manuales.
 //   tiro     -> numero_tiro, anota (lo dice el usuario: la pose no ve el balón) y puntuacion_tecnica
-//   medicion -> cada medida que se ha podido calcular (vista lateral; sí/no como 1/0)
+//   medicion -> cada medida que se ha podido calcular, con la vista del vídeo (sí/no como 1/0)
 //   presenta -> cada error detectado, con su gravedad y el porqué en mensaje_feedback
 // RLS (002_seguridad.sql) hace que solo se pueda escribir en las sesiones propias.
 const cfg=window.SWISHMADE_CONFIG||{};
 const sb=window.swishmadeCliente||(window.supabase&&cfg.supabaseUrl&&cfg.supabaseKey?window.swishmadeCliente=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null);
 let usuario=null,perfil=null,idErr=null,guardando=false;
+const SIN_LATERAL="sin vídeo lateral";
 
 function pintarGuardar(){
   if(!$("#guardar"))return;
@@ -1082,7 +1177,8 @@ async function guardarTiros(){
   let idSesion=null;
   try{
     const diag=diagnosticoDeTodos();
-    const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:miVideo.nombre||"video",estado_analisis:"completado"}).select("id_sesion").single();
+    const nombre=miVideo.nombre||"video",frontal=miVideo.vista==="frontal";
+    const s=await sb.from("sesion").insert({id_usuario:usuario.id,ruta_video_lateral:frontal?SIN_LATERAL:nombre,ruta_video_frontal:frontal?nombre:null,estado_analisis:"completado"}).select("id_sesion").single();
     if(s.error)throw s.error;idSesion=s.data.id_sesion;
     const filas=tiros.map((t,i)=>({id_sesion:idSesion,numero_tiro:i+1,anota:t.anota==="?"?null:t.anota==="1",
       puntuacion_tecnica:diag[i].nota}));
@@ -1091,7 +1187,7 @@ async function guardarTiros(){
     const idDe=Object.fromEntries(t.data.map(r=>[r.numero_tiro,r.id_tiro]));
     const med=[],pres=[];
     diag.forEach((d,i)=>{const id_tiro=idDe[i+1];
-      d.ms.filter(m=>m.v!=null&&m.id).forEach(m=>med.push({id_tiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:"lateral"}));
+      d.ms.filter(m=>m.v!=null&&m.id).forEach(m=>med.push({id_tiro,id_variable:m.id,valor:m.u==="bool"?(m.v?1:0):Math.round(m.v*1000)/1000,vista:tiros[i].vista||"lateral"}));
       d.cuenta.filter(c=>idErr[c.nombre]).forEach(c=>pres.push({id_tiro,id_error:idErr[c.nombre],gravedad:c.grav,mensaje_feedback:c.msg}))});
     if(med.length){const r=await sb.from("medicion").insert(med);if(r.error)throw r.error}
     if(pres.length){const r=await sb.from("presenta").insert(pres);if(r.error)throw r.error}
