@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba 3D del tiro · SwishMade</title>
+<style>
+/* Página de pruebas del grupo (no sale en la portada): junta 2-3 vídeos del mismo tiro en 3D. */
+:root{--bg:#f3f5f8;--surface:#fff;--ink:#17212e;--muted:#5b6878;--line:#d8dee7;--accent:#e0661b;--court:#1d3557;--stage:#101823;--stage-line:#2a3a4f;
+  --ok:#2f7d4f;--warn:#a86a00;--bad:#b3261e;--info-bg:#e8eef7;--body:"Source Sans 3","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0f151d;--surface:#17202b;--ink:#e7ecf2;--muted:#9aa7b6;--line:#2b3948;--accent:#f27a30;--court:#9cc0ec;--stage:#0a0f16;--stage-line:#243246;--ok:#6cc58f;--warn:#e9b44c;--bad:#f08a80;--info-bg:#1b2a3c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--body)}
+header{padding:16px 20px;border-bottom:1px solid var(--line);background:var(--surface)}
+header h1{margin:0;font-size:1.35rem}
+header p{margin:4px 0 0;color:var(--muted);font-size:.92rem}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 8px;font-size:1.05rem}
+.fila{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.vista{display:grid;grid-template-columns:150px 1fr 110px;gap:8px;align-items:center;margin:6px 0}
+label{font-size:.92rem;color:var(--muted)}
+input[type=number]{width:80px}
+input,select,button{font:inherit}
+button{padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.prim{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.aviso{background:var(--info-bg);border-radius:8px;padding:8px 12px;font-size:.92rem}
+.malo{color:var(--bad)} .bien{color:var(--ok)} .medio{color:var(--warn)}
+#estado{font-size:.92rem;color:var(--muted);min-height:1.4em}
+#barra{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:4px}#barra i{display:block;height:100%;width:0;background:var(--accent)}
+.escena{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+@media (max-width:860px){.escena{grid-template-columns:1fr}.vista{grid-template-columns:1fr}}
+canvas{width:100%;display:block;border-radius:10px;background:var(--stage);touch-action:none}
+#c3d{aspect-ratio:4/3;cursor:grab}
+.datos{font-size:.92rem}
+.datos dt{color:var(--muted)} .datos dd{margin:0 0 8px;font-family:var(--mono)}
+.tiros button{margin:0 6px 6px 0}
+input[type=range]{width:100%}
+small{color:var(--muted)}
+#videos{position:fixed;left:-10000px;top:0;width:320px;height:180px;opacity:0;pointer-events:none}
+</style>
+<header>
+  <h1>Prueba 3D del tiro</h1>
+  <p>Herramienta del grupo, sin enlace en la portada. Junta 2 o 3 vídeos del mismo tiro grabados a la vez y saca un muñeco 3D. No guarda nada.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Vídeos</h2>
+    <p class="aviso">Cómo grabar: móviles en horizontal, quietos sobre un apoyo, a 4-5 m del tirador y separados unos 120° (lateral del lado de la mano de tiro, frontal-diagonal y trasera-diagonal). Todos a 60 fps si se puede. Al empezar, <b>palmada fuerte</b> delante de todos y luego <b>caminar 10-15 s por la zona levantando los brazos</b>: así la app sabe dónde está cada móvil sin conos. Después, tirar.</p>
+    <div class="vista"><b>Cámara 1 · lateral</b><input type="file" accept="video/*" id="f0"><label>desfase <input type="number" id="o0" value="0" disabled> ms</label></div>
+    <div class="vista"><b>Cámara 2</b><input type="file" accept="video/*" id="f1"><label>desfase <input type="number" id="o1" value="" placeholder="auto" step="1"> ms</label></div>
+    <div class="vista"><b>Cámara 3 (opcional)</b><input type="file" accept="video/*" id="f2"><label>desfase <input type="number" id="o2" value="" placeholder="auto" step="1"> ms</label></div>
+    <p><small>Desfase = cuánto más tarde empezó a grabar esa cámara que la 1. Vacío = se calcula con la palmada.</small></p>
+    <div class="fila">
+      <label>Estatura <input type="number" id="estatura" value="180" min="100" max="230"> cm</label>
+      <label>Mano de tiro <select id="mano"><option value="d">derecha</option><option value="i">izquierda</option></select></label>
+      <label>Modelo <select id="modelo"><option value="lite">rápido</option><option value="full">preciso</option></select></label>
+      <button class="prim" id="analizar" disabled>Analizar</button>
+    </div>
+    <div id="estado"></div><div id="barra"><i></i></div>
+  </section>
+
+  <section class="card" id="resultado" hidden>
+    <h2>2. Calibración</h2>
+    <div id="calib"></div>
+    <div class="tiros" id="tiros"></div>
+  </section>
+
+  <section class="card" id="vista3d" hidden>
+    <h2>3. Tiro en 3D</h2>
+    <div class="escena">
+      <div>
+        <canvas id="c3d" width="960" height="720" aria-label="Muñeco 3D del tiro; arrastra para girarlo"></canvas>
+        <div class="fila" style="margin-top:8px">
+          <button id="play">▶</button>
+          <select id="vel"><option value=".25">x0,25</option><option value=".5">x0,5</option><option value="1">x1</option></select>
+          <span id="tiempo" style="font-family:var(--mono);font-size:.9rem"></span>
+        </div>
+        <input type="range" id="slider" min="0" max="0" value="0">
+        <small>Arrastra el muñeco para girarlo. Doble clic: vuelve a la vista lateral.</small>
+      </div>
+      <dl class="datos" id="datos"></dl>
+    </div>
+  </section>
+
+  <section class="card" id="comprobar" hidden>
+    <h2>4. Comprobar sobre el vídeo</h2>
+    <p><small>En <b style="color:#5aa0ff">azul</b> lo que MediaPipe ve en ese vídeo; en <b style="color:#ff8a3d">naranja</b> el muñeco 3D proyectado en esa cámara. Si coinciden, la calibración es buena.</small></p>
+    <div class="fila"><label>Cámara <select id="camComp"></select></label></div>
+    <canvas id="c2d" width="960" height="540"></canvas>
+  </section>
+</main>
+<div id="videos"></div>
+
+<script type="module">
+import { calibrar, triangularInstante, suavizar, marcoReal, angulo, proyectar, centroCamara } from "./tri3d.js";
+const $ = s => document.querySelector(s);
+const fmt = (n, d = 1) => n == null || isNaN(n) ? "–" : n.toFixed(d).replace(".", ",");
+
+// ---------- MediaPipe (los mismos archivos que usa el Analizador) ----------
+const MP = new URL("mp/", document.baseURI).href;
+const fileset = { wasmLoaderPath: MP + "vision_wasm_internal.js", wasmBinaryPath: MP + "vision_wasm_internal.wasm" };
+let visionMod = null; const modelos = {};
+const vision = async () => visionMod || (visionMod = await import(MP + "vision_bundle.mjs"));
+async function bajar(f) { if (!modelos[f]) { const r = await fetch(MP + f); if (!r.ok) throw new Error("no se encuentra " + f); modelos[f] = new Uint8Array(await r.arrayBuffer()); } return modelos[f]; }
+// Un detector por cámara: en modo VIDEO, MediaPipe sigue a la persona de un fotograma al siguiente,
+// así que no se puede saltar de un vídeo a otro con el mismo.
+async function detector(tipo) {
+  const { PoseLandmarker } = await vision();
+  return PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: await bajar(`pose_landmarker_${tipo}.wasm`), delegate: "CPU" }, runningMode: "VIDEO", numPoses: 1 });
+}
+
+function estado(txt, p) { $("#estado").textContent = txt || ""; $("#barra i").style.width = ((p || 0) * 100) + "%"; }
+
+// ---------- Vídeos ----------
+const ficheros = [null, null, null];
+[0, 1, 2].forEach(i => $("#f" + i).onchange = e => { ficheros[i] = e.target.files[0] || null; $("#analizar").disabled = !(ficheros[0] && ficheros[1]); });
+
+function cargarVideo(file) {
+  return new Promise((ok, mal) => {
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.onloadeddata = () => ok(v); v.onerror = () => mal(new Error("no se puede abrir " + file.name));
+    v.src = URL.createObjectURL(file); $("#videos").appendChild(v);
+  });
+}
+const irA = (v, t) => new Promise(r => { let hecho = false; const fin = () => { if (hecho) return; hecho = true; clearTimeout(tm); v.removeEventListener("seeked", fin); r(); };
+  const tm = setTimeout(fin, 2000); v.addEventListener("seeked", fin); v.currentTime = Math.max(0, Math.min(t, v.duration - .001)); });
+// Espera a que el fotograma esté pintado de verdad (Safari avisa de "seeked" antes de tiempo)
+const cuadroListo = v => new Promise(r => { let h = false; const fin = () => { if (!h) { h = true; r(); } }; if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(fin); setTimeout(fin, v.requestVideoFrameCallback ? 100 : 40); });
+// Fotogramas por segundo reales: se reproduce muy despacio y se mide el tiempo entre fotogramas
+async function medirFps(v) {
+  if (!v.requestVideoFrameCallback) return 30;
+  await irA(v, Math.min(1, v.duration / 3)); const ts = [];
+  await new Promise(ok => { let fin = false; const acabar = () => { if (fin) return; fin = true; v.pause(); ok(); };
+    const cb = (now, md) => { ts.push(md.mediaTime); if (ts.length < 12 && !fin) v.requestVideoFrameCallback(cb); else acabar(); };
+    v.requestVideoFrameCallback(cb); v.playbackRate = .125; v.play().catch(acabar); setTimeout(acabar, 2500); });
+  v.playbackRate = 1;
+  const d = []; for (let i = 1; i < ts.length; i++) if (ts[i] > ts[i - 1]) d.push(ts[i] - ts[i - 1]);
+  if (d.length < 3) return 30; d.sort((a, b) => a - b); const fps = 1 / d[d.length >> 1];
+  return [24, 25, 30, 48, 50, 60, 90, 100, 120, 240].reduce((m, x) => Math.abs(x - fps) < Math.abs(m - fps) ? x : m, 30);
+}
+
+// ---------- Sincronía por la palmada ----------
+// Se busca el sonido más fuerte y seco de los primeros 20 s y se toma el instante en que empieza.
+async function palmada(file) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    const sr = buf.sampleRate, x = buf.getChannelData(0), N = Math.min(x.length, sr * 20), win = Math.round(sr * .002);
+    let mejor = -1, iMejor = 0;
+    for (let i = 0; i + win < N; i += win) { let e = 0; for (let j = i; j < i + win; j++) e += x[j] * x[j]; if (e > mejor) { mejor = e; iMejor = i; } }
+    let pico = 0; for (let j = iMejor; j < iMejor + win; j++) pico = Math.max(pico, Math.abs(x[j]));
+    let ini = iMejor; for (let j = Math.max(0, iMejor - sr * .05); j < iMejor + win; j++) if (Math.abs(x[j]) > .3 * pico) { ini = j; break; }
+    return ini / sr;
+  } finally { ctx.close?.(); }
+}
+
+// ---------- Pose ----------
+let reloj = 0; // MediaPipe pide marcas de tiempo siempre crecientes
+async function poseEn(v, det, t, esperar) {
+  const antes = v.currentTime; await irA(v, t); if (esperar && Math.abs(v.currentTime - antes) > 1e-3) await cuadroListo(v);
+  reloj += 17; const r = det.detectForVideo(v, reloj), p = r.landmarks?.[0];
+  return p ? p.map(q => ({ x: q.x * v.videoWidth, y: q.y * v.videoHeight, v: q.visibility ?? 1 })) : null;
+}
+// Interpola los puntos 2D entre dos fotogramas para tener el instante exacto (sincronía fina)
+function mezclar(a, b, u) { if (!a || !b) return u < .5 ? a : b; return a.map((p, k) => ({ x: p.x + (b[k].x - p.x) * u, y: p.y + (b[k].y - p.y) * u, v: Math.min(p.v, b[k].v) })); }
+
+// ---------- Estado ----------
+let cams = null, marco = null, puntos = [], tiempos = [], fotosTiro = [], vids = [], dets = [], offs = [], fpss = [], cur = 0, girando = false;
+let yaw = 0, pitch = .15; const mano = () => $("#mano").value;
+
+$("#analizar").onclick = async () => {
+  $("#analizar").disabled = true;
+  try { await analizar(); } catch (e) { console.error(e); estado("Error: " + e.message); }
+  finally { $("#analizar").disabled = false; }
+};
+
+async function analizar() {
+  $("#videos").innerHTML = ""; vids = []; dets = []; offs = []; fpss = [];
+  const fs = ficheros.filter(Boolean); if (ficheros[0] !== fs[0]) throw new Error("falta el vídeo de la cámara 1 (lateral)");
+  estado("Abriendo los vídeos…", .02);
+  for (const f of fs) vids.push(await cargarVideo(f));
+  // Desfases: escritos a mano o con la palmada
+  estado("Buscando la palmada en el sonido…", .04);
+  const p0 = $("#o1").value === "" || $("#o2").value === "" ? await palmada(fs[0]).catch(() => null) : 0;
+  offs = [0];
+  for (let c = 1; c < fs.length; c++) {
+    const manual = $("#o" + c).value;
+    if (manual !== "") offs.push(+manual / 1000);
+    else { const pc = await palmada(fs[c]).catch(() => null); if (p0 == null || pc == null) throw new Error(`no se ha podido leer el sonido de la cámara ${c + 1}: escribe el desfase a mano`); offs.push(pc - p0); $("#o" + c).value = Math.round((pc - p0) * 1000); }
+  }
+  estado("Midiendo los fotogramas por segundo…", .06);
+  for (const v of vids) fpss.push(await medirFps(v));
+  estado("Cargando el modelo de pose…", .08);
+  for (const v of vids) dets.push(await detector($("#modelo").value));
+
+  // Tramo común (en el reloj de la cámara 1)
+  const t0 = Math.max(0, ...offs.map(o => -o)), t1 = Math.min(120, ...vids.map((v, c) => v.duration - offs[c]));
+  if (t1 - t0 < 2) throw new Error("los vídeos casi no coinciden en el tiempo: revisa los desfases");
+
+  // Pasada rápida a 10 instantes por segundo: sirve para calibrar y para encontrar los tiros
+  const paso = .1, T = Math.floor((t1 - t0) / paso), rapidas = vids.map(() => []);
+  for (let c = 0; c < vids.length; c++) for (let i = 0; i <= T; i++) {
+    rapidas[c].push(await poseEn(vids[c], dets[c], t0 + i * paso + offs[c], false));
+    if (i % 10 === 0) estado(`Pasada rápida, cámara ${c + 1} de ${vids.length}: ${Math.round(i * paso)} de ${Math.round(t1 - t0)} s`, .1 + .5 * (c + i / T) / vids.length);
+  }
+  estado("Calibrando las cámaras con el cuerpo…", .62);
+  await new Promise(r => setTimeout(r, 30));
+  const cal = calibrar(vids.map((v, c) => ({ W: v.videoWidth, H: v.videoHeight, fotos: rapidas[c] })));
+  if (!cal.cams) throw new Error(cal.aviso);
+  cams = cal.cams;
+  const umbral = .012 * Math.max(vids[0].videoWidth, vids[0].videoHeight);
+  const clase = cal.errorMedio < umbral / 3 ? "bien" : cal.errorMedio < umbral ? "medio" : "malo";
+  $("#calib").innerHTML = `<p>Error medio al volver a proyectar: <b class="${clase}">${fmt(cal.errorMedio)} px</b> (${cal.usados} puntos usados). ${cal.aviso ? `<span class="malo">${cal.aviso}</span>` : ""}</p>
+    <p><small>${vids.map((v, c) => `Cámara ${c + 1}: ${v.videoWidth}×${v.videoHeight}, ${fpss[c]} fps, desfase ${fmt(offs[c] * 1000, 0)} ms, focal ${fmt(cams[c].f, 0)} px`).join(" · ")}</small></p>`;
+  // Tiros: instantes en que la muñeca pasa por encima de la nariz en la cámara 1
+  const arriba = rapidas[0].map(lm => lm ? lm[0].y - Math.min(lm[15].y, lm[16].y) : -Infinity);
+  const picos = []; let tramo = null;
+  arriba.forEach((a, i) => { if (a > 0) { if (tramo && i - tramo.fin <= 6) { tramo.fin = i; if (a > arriba[tramo.k]) tramo.k = i; } else { tramo = { fin: i, k: i }; picos.push(tramo); } } });
+  $("#tiros").innerHTML = picos.length ? "<p>Elige el tiro que quieres ver en 3D:</p>" : "<p class='malo'>No se ha encontrado ningún tiro (muñeca por encima de la cabeza) en la cámara 1.</p>";
+  picos.forEach((p, n) => { const b = document.createElement("button"); const t = t0 + p.k * paso; b.textContent = `Tiro ${n + 1} · ${fmt(t)} s`; b.onclick = () => verTiro(t).catch(e => estado("Error: " + e.message)); $("#tiros").appendChild(b); });
+  $("#resultado").hidden = false; estado(picos.length ? "Calibración hecha. Elige un tiro." : "Calibración hecha.", 1);
+  if (picos.length === 1) await verTiro(t0 + picos[0].k * paso);
+}
+
+// Analiza un tiro con todos los fotogramas: 1,4 s antes y 0,8 s después del punto más alto
+async function verTiro(pico) {
+  document.querySelectorAll("#tiros button").forEach(b => b.disabled = true);
+  try {
+    const a = pico - 1.4, b = pico + .8, dt = 1 / 60;
+    // Fotogramas reales de cada cámara en ese tramo (con su instante en el reloj de la cámara 1)
+    const crudo = [];
+    for (let c = 0; c < vids.length; c++) {
+      const fps = fpss[c], n0 = Math.floor((a + offs[c]) * fps) - 1, n1 = Math.ceil((b + offs[c]) * fps) + 1, lista = [];
+      for (let n = Math.max(0, n0); n <= n1; n++) { lista.push({ t: n / fps - offs[c], lm: await poseEn(vids[c], dets[c], (n + .5) / fps, true) }); if (n % 8 === 0) estado(`Analizando el tiro, cámara ${c + 1}…`, (c + (n - n0) / (n1 - n0)) / vids.length); }
+      crudo.push(lista);
+    }
+    tiempos = []; for (let t = a; t <= b; t += dt) tiempos.push(t);
+    fotosTiro = tiempos.map(t => crudo.map(lista => { const i = lista.findIndex(x => x.t > t); if (i <= 0) return i === 0 ? lista[0].lm : lista.at(-1)?.lm ?? null; const A = lista[i - 1], B = lista[i]; return mezclar(A.lm, B.lm, (t - A.t) / (B.t - A.t)); }));
+    const inst = fotosTiro.map(f => triangularInstante(cams, f));
+    const crudos3d = suavizar(inst.map(x => x.puntos));
+    marco = marcoReal(crudos3d, (+$("#estatura").value || 175) / 100);
+    if (!marco) throw new Error("no se ha podido reconstruir el cuerpo en este tiro");
+    puntos = crudos3d.map(P => P.map(marco.aMetros));
+    window.prueba3d = { cams, marco, puntos, tiempos, fotosTiro, offs, fpss }; // para mirar a mano en la consola
+    $("#slider").max = puntos.length - 1; cur = Math.floor(puntos.length * .55); $("#slider").value = cur;
+    $("#camComp").innerHTML = vids.map((_, c) => `<option value="${c}">${c + 1}</option>`).join("");
+    $("#vista3d").hidden = false; $("#comprobar").hidden = false;
+    resumen(); dibujar(); comprobar(); estado("Listo.", 1);
+  } finally { document.querySelectorAll("#tiros button").forEach(b => b.disabled = false); }
+}
+
+// ---------- Medidas en 3D ----------
+const L = () => mano() === "d" ? { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28 } : { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27 };
+const med = (P, a, b) => P[a] && P[b] ? P[a].map((x, i) => (x + P[b][i]) / 2) : null;
+function medidasEn(P) {
+  const l = L(), cad = med(P, 23, 24), hom = med(P, 11, 12);
+  const tronco = cad && hom ? Math.acos(Math.max(-1, Math.min(1, (hom[1] - cad[1]) / Math.hypot(hom[0] - cad[0], hom[1] - cad[1], hom[2] - cad[2])))) * 180 / Math.PI : null;
+  return { codo: angulo(P[l.sh], P[l.el], P[l.wr]), rodilla: angulo(P[l.hip], P[l.kn], P[l.an]), tronco, muneca: P[l.wr] ? P[l.wr][1] : null };
+}
+function resumen() {
+  const ms = puntos.map(medidasEn);
+  const min = k => Math.min(...ms.map(m => m[k] ?? Infinity)), max = k => Math.max(...ms.map(m => m[k] ?? -Infinity));
+  const huecos = puntos.filter(P => !P[L().wr] || !P[L().el]).length;
+  resumen.txt = `<dt>Rodilla más flexionada</dt><dd>${fmt(min("rodilla"))}°</dd><dt>Codo más extendido</dt><dd>${fmt(max("codo"))}°</dd>
+    <dt>Muñeca más alta</dt><dd>${fmt(max("muneca"), 2)} m</dd><dt>Instantes sin brazo de tiro</dt><dd>${huecos} de ${puntos.length}</dd>`;
+}
+function pintarDatos() {
+  const m = medidasEn(puntos[cur]);
+  $("#datos").innerHTML = `<dt>Ahora</dt><dd>codo ${fmt(m.codo)}° · rodilla ${fmt(m.rodilla)}° · tronco ${fmt(m.tronco)}°</dd>${resumen.txt}
+    <dt>Ojo</dt><dd style="font-family:var(--body)">Prueba de concepto: los ángulos aún no se han comparado con Kinovea ni con un entrenador.</dd>`;
+  $("#tiempo").textContent = `${fmt(tiempos[cur], 2)} s · ${cur + 1}/${puntos.length}`;
+}
+
+// ---------- Dibujo 3D (canvas normal, sin librerías) ----------
+const HUESOS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [27, 29], [28, 30], [29, 31], [30, 32], [15, 19], [16, 20], [0, 11], [0, 12]];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function vistaDe(X, cv) { // rota alrededor del eje vertical y luego inclina; perspectiva sencilla
+  const cx = 0, cz = 0, x = X[0] - cx, z = X[2] - cz, y = X[1] - 1;
+  const x1 = x * Math.cos(yaw) - z * Math.sin(yaw), z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
+  const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
+  const d = 10; if (d + z2 < 3) return null; // muy cerca del ojo o detrás: no se dibuja
+  const s = cv.height * .75 / (d + z2) * 2.6;
+  return [cv.width / 2 + x1 * s, cv.height * .62 - y2 * s];
+}
+function dibujar() {
+  const cv = $("#c3d"), g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height);
+  if (!puntos.length) return;
+  // Centro del dibujo: los pies del primer instante
+  const pies = puntos.map(P => med(P, 27, 28)).find(Boolean) || [0, 0, 0];
+  const P = puntos[cur].map(X => X && [X[0] - pies[0], X[1], X[2] - pies[2]]);
+  const linea = (a, b) => { if (!a || !b) return; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); };
+  g.strokeStyle = css("--stage-line"); g.lineWidth = 1;
+  for (let i = -3; i <= 3; i++) { // suelo: cuadrícula de 6 × 6 m, líneas cada metro
+    linea(vistaDe([i, 0, -3], cv), vistaDe([i, 0, 3], cv)); linea(vistaDe([-3, 0, i], cv), vistaDe([3, 0, i], cv));
+  }
+  // Cámaras
+  g.font = "600 22px system-ui"; g.fillStyle = "#9aa7b6";
+  cams.forEach((c, i) => { let C = marco.aMetros(centroCamara(c)); C = [C[0] - pies[0], C[1], C[2] - pies[2]]; const p = vistaDe(C, cv); if (!p) return; g.fillRect(p[0] - 7, p[1] - 7, 14, 14); g.fillText("Cámara " + (i + 1), p[0] + 12, p[1] + 7); });
+  // Trayectoria de la muñeca de tiro
+  const l = L(); g.strokeStyle = "rgba(255,138,61,.45)"; g.lineWidth = 2; g.beginPath(); let empezado = false;
+  puntos.forEach(Q => { if (!Q[l.wr]) return; const p = vistaDe([Q[l.wr][0] - pies[0], Q[l.wr][1], Q[l.wr][2] - pies[2]], cv); if (!p) return; empezado ? g.lineTo(...p) : g.moveTo(...p); empezado = true; }); g.stroke();
+  // Huesos
+  const tiro = new Set([l.sh, l.el, l.wr]);
+  for (const [a, b] of HUESOS) { if (!P[a] || !P[b]) continue; const pa = vistaDe(P[a], cv), pb = vistaDe(P[b], cv); if (!pa || !pb) continue;
+    g.strokeStyle = tiro.has(a) && tiro.has(b) ? "#ff8a3d" : "#e7ecf2"; g.lineWidth = tiro.has(a) && tiro.has(b) ? 7 : 5; g.lineCap = "round"; g.beginPath(); g.moveTo(...pa); g.lineTo(...pb); g.stroke(); }
+  if (P[0] && vistaDe(P[0], cv)) { const p = vistaDe(P[0], cv); g.fillStyle = "#e7ecf2"; g.beginPath(); g.arc(p[0], p[1], 12, 0, 7); g.fill(); }
+  pintarDatos();
+}
+// Girar arrastrando
+{ const cv = $("#c3d"); let x0 = null, y0 = null;
+  cv.onpointerdown = e => { x0 = e.clientX; y0 = e.clientY; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (x0 == null) return; yaw += (e.clientX - x0) * .01; pitch = Math.max(-.2, Math.min(1.4, pitch + (e.clientY - y0) * .01)); x0 = e.clientX; y0 = e.clientY; dibujar(); };
+  cv.onpointerup = () => { x0 = null; };
+  cv.ondblclick = () => { yaw = 0; pitch = .15; dibujar(); }; }
+$("#slider").oninput = e => { cur = +e.target.value; dibujar(); comprobarLuego(); };
+let timer = null;
+$("#play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("#play").textContent = "▶"; comprobar(); return; }
+  $("#play").textContent = "❚❚";
+  timer = setInterval(() => { cur = (cur + 1) % puntos.length; $("#slider").value = cur; dibujar(); }, 1000 / 60 / +$("#vel").value);
+};
+
+// ---------- Comprobar sobre el vídeo ----------
+let compT = null; const comprobarLuego = () => { clearTimeout(compT); compT = setTimeout(comprobar, 150); };
+$("#camComp").onchange = comprobar;
+async function comprobar() {
+  if (timer || !puntos.length) return;
+  const c = +$("#camComp").value || 0, v = vids[c], cv = $("#c2d"), g = cv.getContext("2d");
+  await irA(v, tiempos[cur] + offs[c]); await cuadroListo(v);
+  cv.width = v.videoWidth; cv.height = v.videoHeight; g.drawImage(v, 0, 0);
+  const lm = fotosTiro[cur][c], r = Math.max(4, v.videoWidth / 300);
+  if (lm) { g.fillStyle = "#5aa0ff"; lm.forEach(p => { if (p.v > .5) { g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill(); } }); }
+  // Proyección del 3D (en las coordenadas de la calibración, antes de pasarlas a metros)
+  const inst = triangularInstante(cams, fotosTiro[cur]);
+  g.strokeStyle = "#ff8a3d"; g.lineWidth = r * .8;
+  for (const [a, b] of HUESOS) { const A = inst.puntos[a], B = inst.puntos[b]; if (!A || !B) continue; const pa = proyectar(cams[c], A), pb = proyectar(cams[c], B); g.beginPath(); g.moveTo(pa.x, pa.y); g.lineTo(pb.x, pb.y); g.stroke(); }
+}
+</script>
+</html>
