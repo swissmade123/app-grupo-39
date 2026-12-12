@@ -375,8 +375,29 @@ function masCercana(poses,ref){
   poses.forEach(lm=>{const c=cadera(lm),d=Math.hypot(c.x-c0.x,c.y-c0.y);if(d<dm){dm=d;mejor=lm}});
   return dm<=.12*Math.max(W,H)?mejor:null;
 }
+// Cuando hay más gente (el compañero que pasa o recoge el balón), al buscar los tiros solo cuenta
+// el tirador. El tirador es la persona que se ve en casi todo el vídeo; el que recoge entra y sale.
+// Por eso la mediana de las caderas de todas las personas de todos los fotogramas cae sobre el
+// tirador (ancla), y en cada fotograma el tirador es la persona más cerca de esa ancla, con un
+// tamaño parecido (el que pasa por delante de la cámara sale mucho más grande) y a menos de 4
+// troncos de distancia. Con los 12 vídeos de T1 (12/12/2026) los tiros inventados bajan de 30 a 11
+// y encuentra 61 de 62 tiros reales. En directo no se usa (ancla=null).
+let ancla=null;
+const tronco=lm=>Math.hypot((lm[11].x+lm[12].x-lm[23].x-lm[24].x)/2,(lm[11].y+lm[12].y-lm[23].y-lm[24].y)/2);
+function anclaTirador(pts){
+  const todas=pts.flatMap(p=>p.poses);if(todas.length<5)return null;
+  const med=a=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length/2)];
+  return{x:med(todas.map(lm=>cadera(lm).x)),y:med(todas.map(lm=>cadera(lm).y)),tr:med(todas.map(tronco))};
+}
+function elTirador(poses,a){
+  let mejor=null,dm=Infinity;
+  poses.forEach(lm=>{const c=cadera(lm),d=Math.hypot(c.x-a.x,c.y-a.y),e=tronco(lm)/(a.tr||1);
+    if(e>.5&&e<1.8&&d<=4*a.tr&&d<dm){dm=d;mejor=lm}});
+  return mejor;
+}
 function seguirTirador(lista,k){ // lista: [{t,poses}], k: índice del punto más alto
-  const ini=lista[k].poses.slice().sort((a,b)=>manosArriba(b)-manosArriba(a))[0]||null;
+  const cand=ancla?lista[k].poses.filter(lm=>lm===elTirador(lista[k].poses,ancla)):lista[k].poses;
+  const ini=(cand.length?cand:lista[k].poses).slice().sort((a,b)=>manosArriba(b)-manosArriba(a))[0]||null;
   const out=lista.map(f=>({t:f.t,lm:null}));if(!ini)return out;
   out[k].lm=ini;
   for(const paso of[1,-1]){let ref=ini;for(let i=k+paso;i>=0&&i<lista.length;i+=paso){const lm=masCercana(lista[i].poses,ref);out[i].lm=lm;if(lm)ref=lm}}
@@ -397,6 +418,8 @@ const pareceTiro=lm=>manosArriba(lm)>0||[0,1].some(l=>lm[L.wr[l]].y<lm[L.sh[l]].
 async function buscarTiros(dur,lento=1,uno=false){
   const paso=.1,pts=[],N=Math.floor(dur/paso);
   for(let n=0;n<=N;n++){if(cancelar)throw new Error("cancelado");const t=n*paso;pts.push({t,poses:(await detectar(t)).poses});if(n%5===0)estado(`Buscando ${uno?"el tiro":"tiros"} en el vídeo… ${Math.round(t)} de ${Math.round(dur)} s`,n/N*.4)}
+  ancla=anclaTirador(pts); // solo cuenta el tirador (ver anclaTirador)
+  if(ancla)pts.forEach(p=>{const lm=elTirador(p.poses,ancla);p.poses=lm?[lm]:[]});
   const alto=i=>Math.max(-Infinity,...pts[i].poses.map(manosArriba));
   const tramos=[];let cur=null;
   pts.forEach((p,i)=>{if(p.poses.some(pareceTiro)){if(cur&&p.t-cur.fin<=.6*lento){cur.fin=p.t;if(alto(i)>alto(cur.k))cur.k=i}else{cur={ini:p.t,fin:p.t,k:i};tramos.push(cur)}}});
@@ -700,7 +723,11 @@ function medidasLateral(){
   const antesApice=(apex-rel)/FPSR;
   const bs=balEn(set),detras=bs?(bs.x-frames[set].lm[0].x)*S.dir<-.02*S.estPx:(S.xs[set].w-S.xs[set].n)*S.dir<-.02*S.estPx;
   const codoBajo=S.elbowH[follow]<S.eye[follow];
-  const alturaSuelta=S.wrist[rel];
+  // Altura de la suelta = centro del balón al soltar (como en los estudios), no la muñeca: el balón va
+  // unos 10-12 cm por encima (mano + radio del balón). Con la muñeca, un tirador de 190 cm salía en
+  // 1,15 estaturas en sus tiros normales y el corte es 1,20. Si no se ve el balón, muñeca + 0,06
+  // estaturas (≈ 11 cm en 1,90 m; aproximación, validar con Kinovea).
+  const balRel=frames[rel]?.bal,alturaSuelta=balRel?rel1(balRel.y):S.wrist[rel]+.06;
   const auto=angRes==null&&hayBalon?anguloBalon(rel):null,angV=angRes??auto?.ang??null;
   const unFot=fmtN(1/FPSR,3).replace(/0+$/,"");
   const out=[
@@ -711,7 +738,7 @@ function medidasLateral(){
    {id:12,n:"Tiempo de la suelta antes del ápice del salto",v:antesApice,u:"s",d:2,c:manual.rel!=null||ev.relBalon?"auto":"aprox",q:ev.relBalon?Math.min(1,.5+parteCon(f=>f.bal,rel-2,rel+2)):visTramo([L.sh[arm],L.el[arm],L.wr[arm],L.hip[leg]],set,apex),
     how:`Entre la suelta (${manual.rel!=null?"marcada a mano":ev.relBalon?"el balón se separa de la mano":"codo casi estirado: no se ha visto el balón"}) y el punto más alto de la cadera. Un fotograma = ${unFot} s.`,e:"Falso two-motion, late release"},
    {id:10,n:"El codo acaba por debajo de los ojos",v:codoBajo,u:"bool",c:"auto",q:visTramo([L.el[arm],arm?L.eyeR:L.eyeL],follow,follow),how:"Altura del codo 0,15 s después de soltar.",e:"Arco plano"},
-   {id:16,n:"Altura de la suelta",v:alturaSuelta,u:"× estatura",d:2,c:"aprox",q:visTramo([L.wr[arm],L.heel[leg],0],rel,rel),how:"Altura de la muñeca al soltar dividida por la estatura estimada en el vídeo.",e:"Suelta baja"},
+   {id:16,n:"Altura de la suelta",v:alturaSuelta,u:"× estatura",d:2,c:"aprox",q:visTramo([L.wr[arm],L.heel[leg],0],rel,rel),how:balRel?"Altura del centro del balón al soltar dividida por la estatura estimada en el vídeo.":"No se ve el balón: altura de la muñeca al soltar + 0,06 estaturas (lo que sube el balón sobre la mano), dividida por la estatura estimada en el vídeo.",e:"Suelta baja"},
    {id:9,n:"Ángulo de salida del balón",v:angV,u:"°",d:0,c:angRes!=null?"manual":auto?"auto":"no",q:angRes!=null?1:auto?Math.min(1,auto.n/4):null,
     how:angRes!=null?"Marcado a mano en dos fotogramas.":auto?`Trayectoria del balón detectado (${auto.n} posiciones en 0,2 s).`:'No se ha seguido el balón tras la suelta (revisa la guía de grabación: balón siempre en el plano y buena luz).',e:"Arco plano"},
    {id:11,n:"El dip empieza después de recibir",v:null,u:"bool",c:"no",imposible:true,how:"Necesita un tiro con pase y detectar el momento de la recepción.",e:"Preparación lenta"},
@@ -724,6 +751,9 @@ function medidasLateral(){
   }else out.push({id:6,n:"Dedos de la mano guía hacia delante al soltar",v:null,u:"bool",c:"no",imposible:true,how:"Solo en el análisis preciso (modelo de manos).",e:"Thumb flick"},
                  {id:7,n:"La palma guía no queda lateral",v:null,u:"bool",c:"no",imposible:true,how:"Solo en el análisis preciso (modelo de manos).",e:"Thumb flick"});
   // Lo que se ve mal no se tiene en cuenta: ni para los errores, ni para la nota, ni se guarda
+  // Valores imposibles en un tiro (seguimiento perdido o suelta mal encontrada) se tachan como
+  // "se ve mal" en vez de dar un error: en los vídeos de T1 salieron rodillas de 24-59° y sueltas a 0,06-0,5 estaturas.
+  out.forEach(m=>{const r=RAZONABLE[m.id];if(m.v!=null&&r&&(m.v<r[0]||m.v>r[1])){m.mala=true;m.visto=m.v;m.v=null}});
   out.forEach(m=>{if(m.v!=null&&m.q!=null&&m.q<UMBRAL_VIS){m.mala=true;m.visto=m.v;m.v=null}});
   return out;
 }
@@ -835,7 +865,14 @@ function pintarMedidas(){
 // CAT de abajo es solo la copia de respaldo para cuando no hay conexión; si cambia un rango,
 // se cambia en Supabase con una migración nueva y aquí no hace falta tocar nada.
 // PASO (cuánto hay que salirse de la zona para subir de gravedad) aún no está en la base de datos.
-const PASO={1:5,2:10,5:10,8:.1,9:4,12:.05,13:5,16:.05}; // 5 (torsión) y 13 (apertura del codo): propuesta, validar con ref
+const PASO={1:5,2:10,5:10,8:.1,9:4,12:.05,13:5,16:.05};
+// Margen de medida: cuánto puede equivocarse la app en una variable sin que cuente como error.
+// La suelta respecto al ápice (12) se mide contando fotogramas y la app falla en 1-2 (0,02-0,03 s a
+// 60 fps): con margen 0, en los tiros normales de T1 saltaba "late release" al azar. Se perdonan
+// 2 fotogramas. El rango de Supabase no cambia: esto es la precisión de la medida, no el criterio.
+const MARGEN={12:()=>2/(FPSR||FPS)};
+// Valores posibles en un tiro: fuera de aquí la medida está mal tomada (ver medidasLateral)
+const RAZONABLE={2:[60,180],16:[.8,1.7]}; // 5 (torsión) y 13 (apertura del codo): propuesta, validar con ref
 const FASES=["Preparación","Piernas","Set point","Suelta","Vuelo","Follow-through"];
 let catOrigen="copia"; // "supabase" cuando se ha leído de la base de datos
 const CAT=[ // copia de respaldo: error, fase, combinación, rangos [variable, sexo, edad mín, edad máx, mín, máx], ejercicio
@@ -896,7 +933,7 @@ function pintarErrores(ms){
   if(edadOk)catV.forEach(e=>{
     const mios=e.r.filter(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1));
     const fuera=([v,,,,mn,mx])=>{const m=val[v];if(!m||m.v==null)return null;const x=m.u==="bool"?(m.v?1:0):m.v;
-      let ex=0;if(mn!=null&&x<mn)ex=mn-x;if(mx!=null&&x>mx)ex=x-mx;if(ex<=0)return false;
+      let ex=0;if(mn!=null&&x<mn)ex=mn-x;if(mx!=null&&x>mx)ex=x-mx;ex-=MARGEN[v]?.()??0;if(ex<=0)return false;
       return m.u==="bool"?"moderada":ex<=PASO[v]?"leve":ex<=2*PASO[v]?"moderada":"grave"};
     if(!mios.length){
       const gem=catV.some(o=>o!==e&&o.r.map(r=>r[0]).join()===e.r.map(r=>r[0]).join()&&o.r.some(([,s,a0,a1])=>(s==null||s===sexo)&&edad>=a0&&(a1==null||edad<=a1)));
@@ -1015,7 +1052,7 @@ async function empezarDirecto(){
   // Se deja todo como sin vídeo y se pasa a la cámara
   sinVideo("En directo");playing=false;
   enDirecto=true;D={stream}; // ya aquí, para poder apagar la cámara si se pulsa "Parar" mientras cargan los modelos
-source="video";tiros=[];tiroAct=-1;
+source="video";tiros=[];tiroAct=-1;ancla=null; // en directo no hay ancla: se sigue como antes
   miVideo={url:null,clave:"directo"+Date.now(),tiros,W,H,nombre:"",guardado:false,aviso:"",directo:true,vista:$("#vista").value};
   $("#directo").textContent="Parar";$("#directo").setAttribute("aria-haspopup","false");$("#directo").setAttribute("aria-pressed","true");
   ["#file","#modo","#lento","#subir"].forEach(s=>$(s).disabled=true);cerrarMenus();
