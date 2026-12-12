@@ -257,23 +257,39 @@ function afinar(cams, grupos, iter = 25) {
   const n = cams.length, f0 = cams.map(c => c.f);
   const empaquetar = () => { const p = [Math.log(cams[0].f)]; for (let c = 1; c < n; c++) p.push(...vecDeRot(cams[c].R), ...cams[c].t, Math.log(cams[c].f)); return p; };
   const desempaquetar = p => {
-    const out = [{ ...cams[0], f: Math.exp(p[0]) }]; let k = 1;
-    for (let c = 1; c < n; c++) { const R = rotDeVec(p.slice(k, k + 3)); let t = p.slice(k + 3, k + 6); if (c === 1) t = mul3(t, 1 / (norm3(t) || 1)); out.push({ ...cams[c], R, t, f: Math.exp(p[k + 6]) }); k += 7; }
+    // Si el usuario dice el zoom, la focal queda fija: con el tirador lejos, focal y distancia casi se
+    // confunden (lo mismo da "cerca con gran angular" que "lejos con tele") y el ajuste se la inventaría.
+    const fDe = (c, x) => (cams[c].zoom ? f0[c] : Math.exp(x));
+    const out = [{ ...cams[0], f: fDe(0, p[0]) }]; let k = 1;
+    for (let c = 1; c < n; c++) { const R = rotDeVec(p.slice(k, k + 3)); let t = p.slice(k + 3, k + 6); if (c === 1) t = mul3(t, 1 / (norm3(t) || 1)); out.push({ ...cams[c], R, t, f: fDe(c, p[k + 6]) }); k += 7; }
     return out;
   };
   const HUBER = 4; // píxeles: por encima, un error cuenta menos (así un punto malo no tira de todo)
+  const PESO_HUESO = 60; // un hueso un 10 % más largo de lo normal pesa como 6 px de error
+  const instantes = [...new Set(grupos.map(g => g.i).filter(i => i != null))];
   const residuos = p => {
-    const cs = desempaquetar(p), r = [];
+    const cs = desempaquetar(p), r = [], puntos = new Map();
     for (const g of grupos) {
       const X = triangularPunto(cs, g);
+      if (X && g.i != null) puntos.set(g.i + "_" + g.k, X);
       for (const o of g) { let e = X ? errorPx(cs[o.c], X, o) : 50; if (e > HUBER) e = Math.sqrt(2 * HUBER * e - HUBER * HUBER); r.push(e); }
+    }
+    // Huesos de largo constante. Con el tirador lejos y casi plano hay un "valle" de posiciones de
+    // cámara que explican igual de bien los píxeles (más giro con menos profundidad o al revés) y el
+    // ajuste puede resbalar por él hasta un ángulo falso. Lo que sí cambia por el valle es el largo
+    // de los huesos: con el ángulo bueno, brazo, antebrazo, muslo… miden lo mismo en todo el tiro.
+    if (puntos.size) for (const [a, b] of HUESOS_FIJOS) {
+      const L = []; for (const i of instantes) { const A = puntos.get(i + "_" + a), B = puntos.get(i + "_" + b); if (A && B) L.push(norm3(sub3(A, B))); }
+      if (L.length < 5) continue;
+      const m = [...L].sort((x, y) => x - y)[L.length >> 1];
+      for (const l of L) { let e = (l / m - 1) * PESO_HUESO; const h = HUBER * 2; if (Math.abs(e) > h) e = Math.sign(e) * Math.sqrt(2 * h * Math.abs(e) - h * h); r.push(e); }
     }
     // Focal de un móvil: 0,75 × lado largo con zoom 1x, 1,5 × con zoom 2x. Fuera de 0,55-1,7 no es
     // creíble (una focal disparatada "explica" los puntos pero deforma la profundidad), así que se frena fuerte.
-    // Si se sabe el zoom (c.zoom), la focal casi no se mueve; si no, solo se impide que se salga de lo posible
-    // (de 0,55 a 2,4 × lado largo: zoom 1x a 3x).
+    // Si se sabe el zoom (c.zoom) la focal está fija (ver arriba); si no, solo se impide que se salga de
+    // lo posible (de 0,55 a 2,4 × lado largo: zoom 1x a 3x).
     cs.forEach((c, i) => { const q = Math.log(c.f / f0[i]), q0 = Math.log(c.f / (Math.max(c.W, c.H) || f0[i] / .75));
-      r.push(q / (c.zoom ? .08 : .5) * 3);
+      r.push(q / .5 * 3);
       r.push(q0 < Math.log(.55) ? (Math.log(.55) - q0) * 2000 : q0 > Math.log(2.4) ? (q0 - Math.log(2.4)) * 2000 : 0); });
     return r;
   };
@@ -352,7 +368,7 @@ export function calibrar(vistas, { confianza = .6, umbralPx = null } = {}) {
     const A = vistas[0].fotos[i]; if (!A || A[k].v < confianza) continue;
     const g = [{ c: 0, x: A[k].x, y: A[k].y }];
     for (let c = 1; c < n; c++) { const p = buenas[c].get(i + "_" + k); if (p) g.push({ c, x: p.b.x, y: p.b.y }); }
-    if (g.length >= 2) grupos.push(g);
+    if (g.length >= 2) { g.i = i; g.k = k; grupos.push(g); }
   }
   if (grupos.length > 1500) { const paso = grupos.length / 1500; grupos = Array.from({ length: 1500 }, (_, j) => grupos[Math.floor(j * paso)]); }
   cams = cams.map(({ buenos, ...c }) => c);
@@ -367,7 +383,7 @@ export function calibrar(vistas, { confianza = .6, umbralPx = null } = {}) {
       const errs = obs.map(o => errorPx(cams[o.c], X, o)), peor = errs.indexOf(Math.max(...errs));
       if (errs[peor] <= limpio) return obs;
       if (obs.length <= 2) return null;
-      obs = obs.filter((_, j) => j !== peor);
+      obs = Object.assign(obs.filter((_, j) => j !== peor), { i: g.i, k: g.k });
     }
   }).filter(Boolean);
   cams = afinar(cams, grupos);
