@@ -17,7 +17,7 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:16px
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card h2{margin:0 0 8px;font-size:1.05rem}
 .fila{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
-.vista{display:grid;grid-template-columns:150px 1fr 110px;gap:8px;align-items:center;margin:6px 0}
+.vista{display:grid;grid-template-columns:150px 1fr 120px 110px;gap:8px;align-items:center;margin:6px 0}
 label{font-size:.92rem;color:var(--muted)}
 input[type=number]{width:80px}
 input,select,button{font:inherit}
@@ -48,10 +48,10 @@ small{color:var(--muted)}
   <section class="card">
     <h2>1. Vídeos</h2>
     <p class="aviso">Cómo grabar: móviles en horizontal, quietos sobre un apoyo, a 4-5 m del tirador y separados unos 120° (lateral del lado de la mano de tiro, frontal-diagonal y trasera-diagonal). Todos a 60 fps si se puede. Al empezar, <b>palmada fuerte</b> delante de todos (si el navegador no puede leer el sonido, se sincroniza por el movimiento) y, si se puede, <b>caminar 10-15 s por la zona levantando los brazos</b>: así la app sabe mejor dónde está cada móvil, sin conos. Después, tirar.</p>
-    <div class="vista"><b>Cámara 1 · lateral</b><input type="file" accept="video/*" id="f0"><label>desfase <input type="number" id="o0" value="0" disabled> ms</label></div>
-    <div class="vista"><b>Cámara 2</b><input type="file" accept="video/*" id="f1"><label>desfase <input type="number" id="o1" value="" placeholder="auto" step="1"> ms</label></div>
-    <div class="vista"><b>Cámara 3 (opcional)</b><input type="file" accept="video/*" id="f2"><label>desfase <input type="number" id="o2" value="" placeholder="auto" step="1"> ms</label></div>
-    <p><small>Desfase = cuánto más tarde empezó a grabar esa cámara que la 1. Vacío = se calcula con la palmada; si el navegador no puede leer el sonido, con el movimiento del cuerpo.</small></p>
+    <div class="vista"><b>Cámara 1 · lateral</b><input type="file" accept="video/*" id="f0"><label>zoom <select id="z0"><option value="">no sé</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option></select></label><label>desfase <input type="number" id="o0" value="0" disabled> ms</label></div>
+    <div class="vista"><b>Cámara 2</b><input type="file" accept="video/*" id="f1"><label>zoom <select id="z1"><option value="">no sé</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option></select></label><label>desfase <input type="number" id="o1" value="" placeholder="auto" step="1"> ms</label></div>
+    <div class="vista"><b>Cámara 3 (opcional)</b><input type="file" accept="video/*" id="f2"><label>zoom <select id="z2"><option value="">no sé</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option></select></label><label>desfase <input type="number" id="o2" value="" placeholder="auto" step="1"> ms</label></div>
+    <p><small>Zoom = el que tenía la cámara del móvil al grabar (1x es el normal; no uséis 0,5x). Si lo sabéis, la calibración sale mucho mejor. Desfase = cuánto más tarde empezó a grabar esa cámara que la 1. Vacío = se calcula con la palmada; si el navegador no puede leer el sonido, con el movimiento del cuerpo.</small></p>
     <div class="fila">
       <label>Estatura <input type="number" id="estatura" value="180" min="100" max="230"> cm</label>
       <label>Mano de tiro <select id="mano"><option value="d">derecha</option><option value="i">izquierda</option></select></label>
@@ -248,7 +248,7 @@ async function analizar() {
   const T = Math.floor((t1 - t0) / paso), rapidas = vids.map((_, c) => Array.from({ length: T + 1 }, (_, i) => enInstante(c, t0 + i * paso)));
   estado("Calibrando las cámaras con el cuerpo…", .62);
   await new Promise(r => setTimeout(r, 30));
-  const cal = calibrar(vids.map((v, c) => ({ W: v.videoWidth, H: v.videoHeight, fotos: rapidas[c] })));
+  const cal = calibrar(vids.map((v, c) => ({ W: v.videoWidth, H: v.videoHeight, fotos: rapidas[c], zoom: +$("#z" + c).value || null })));
   if (!cal.cams) throw new Error(cal.aviso);
   cams = cal.cams;
   window.prueba3d = { cams, rapidas, offs, fpss, modoSinc }; // para mirar a mano en la consola

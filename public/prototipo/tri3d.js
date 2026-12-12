@@ -268,7 +268,13 @@ function afinar(cams, grupos, iter = 25) {
       const X = triangularPunto(cs, g);
       for (const o of g) { let e = X ? errorPx(cs[o.c], X, o) : 50; if (e > HUBER) e = Math.sqrt(2 * HUBER * e - HUBER * HUBER); r.push(e); }
     }
-    cs.forEach((c, i) => r.push((Math.log(c.f) - Math.log(f0[i])) / .2 * 3)); // la focal no se aleja mucho de la de un móvil normal
+    // Focal de un móvil: 0,75 × lado largo con zoom 1x, 1,5 × con zoom 2x. Fuera de 0,55-1,7 no es
+    // creíble (una focal disparatada "explica" los puntos pero deforma la profundidad), así que se frena fuerte.
+    // Si se sabe el zoom (c.zoom), la focal casi no se mueve; si no, solo se impide que se salga de lo posible
+    // (de 0,55 a 2,4 × lado largo: zoom 1x a 3x).
+    cs.forEach((c, i) => { const q = Math.log(c.f / f0[i]), q0 = Math.log(c.f / (Math.max(c.W, c.H) || f0[i] / .75));
+      r.push(q / (c.zoom ? .08 : .5) * 3);
+      r.push(q0 < Math.log(.55) ? (Math.log(.55) - q0) * 2000 : q0 > Math.log(2.4) ? (q0 - Math.log(2.4)) * 2000 : 0); });
     return r;
   };
   let p = empaquetar(), r = residuos(p), coste = r.reduce((s, x) => s + x * x, 0), lambda = 1e-2;
@@ -300,9 +306,10 @@ export const PUNTOS_CALIBRAR = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 2
 // ---------- Calibrar ----------
 // vistas: [{W, H, fotos: [lm | null por instante]}], todas con los mismos instantes (ya sincronizadas).
 // lm = 33 puntos {x, y, v} en píxeles. Devuelve {cams, errorMedio (px), usados, aviso}.
+// vistas[c].zoom: 1, 2, 3… si el usuario lo sabe (fija la focal); vacío = la calcula la app.
 export function calibrar(vistas, { confianza = .6, umbralPx = null } = {}) {
   const n = vistas.length;
-  let cams = vistas.map(v => camaraInicial(v.W, v.H));
+  let cams = vistas.map(v => { const c = camaraInicial(v.W, v.H); if (v.zoom) { c.f *= v.zoom; c.zoom = v.zoom; } return c; });
   const umbral = umbralPx ?? .012 * Math.max(vistas[0].W, vistas[0].H); // ≈ 23 px en 1080p
   const T = Math.min(...vistas.map(v => v.fotos.length));
   // 1) Posición inicial de cada cámara respecto a la 0
