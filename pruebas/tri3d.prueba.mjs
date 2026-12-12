@@ -90,3 +90,16 @@ const resumen = a => { a = a.slice().sort((x, y) => x - y); return `media ${(a.r
 console.log(`  (con mediana de 5 instantes)\n  codo derecho 3D: error ${resumen(eC)} · rodilla derecha 3D: error ${resumen(eR)} · instantes sin ángulo: ${huecos}/${tiro.length}`);
 const Pm = inst[0].puntos.map(marco.aMetros);
 console.log(`  altura de la nariz al empezar el tiro: ${Pm[0][1].toFixed(2)} m (real ${cuerpo(tiro[0])[0][1].toFixed(2)} m)`);
+
+// Sincronía por el movimiento: el vídeo de la cámara 2 empieza 3,27 s más tarde
+{
+  const { senalMovimiento, desfasePorMovimiento } = await import("../public/prototipo/tri3d.js");
+  // movimiento sin repetirse: estados al azar cada medio segundo (pasear, brazos) + el tiro
+  const azarosos = Array.from({ length: 30 }, () => ({ px: rnd() - .5, pz: rnd() - .5, yaw: rnd() - .5, brazoD: 3 * rnd(), codoD: rnd(), brazoI: 3 * rnd(), rodilla: rnd() }));
+  const lentos = []; azarosos.forEach((A, i) => { const B = azarosos[i + 1] || A; for (let j = 0; j < 5; j++) { const o = {}; for (const k in A) o[k] = A[k] + (B[k] - A[k]) * j / 5; lentos.push(o); } });
+  const todo = lentos.concat(tiro, lentos.slice(0, 50)), dur = todo.length / 10, real = 3.27;
+  const estadoEn = t => { const x = Math.max(0, Math.min(todo.length - 1.001, t * 10)), i = Math.floor(x), u = x - i, A = todo[i], B = todo[i + 1]; const o = {}; for (const k in A) o[k] = A[k] + (B[k] - A[k]) * u; return o; };
+  const serie = (c, inicio) => { const r = []; for (let t = 0; t + inicio < dur; t += .1) r.push(senalMovimiento(verFoto(verdad[c], cuerpo(estadoEn(t + inicio)), c))); return r; };
+  const r = desfasePorMovimiento(serie(0, 0), serie(1, real), .1);
+  console.log(`  sincronía por movimiento: real ${(-real).toFixed(3)} s · calculado ${r.desfase.toFixed(3)} s · correlación ${r.corr.toFixed(2)}`);
+}

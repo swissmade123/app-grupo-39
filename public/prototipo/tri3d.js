@@ -171,22 +171,82 @@ function poseDeEsencial(E, pares) {
 // Generador pseudoaleatorio con semilla: la misma calibración da siempre el mismo resultado.
 function azar(semilla) { let s = semilla >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
+// Giro alrededor de un eje de la cámara (x = cabeceo, y = guiñada)
+const rotX = a => [[1, 0, 0], [0, Math.cos(a), -Math.sin(a)], [0, Math.sin(a), Math.cos(a)]];
+const rotY = a => [[Math.cos(a), 0, Math.sin(a)], [0, 1, 0], [-Math.sin(a), 0, Math.cos(a)]];
+const skew = t => [[0, -t[2], t[1]], [t[2], 0, -t[0]], [-t[1], t[0], 0]];
+// Con el giro R fijo, la dirección de t sale de un sistema lineal: t · (R·x1 × x2) = 0
+function tDeR(R, nor) {
+  const filas = nor.map(p => cross3(matVec(R, [p.a[0], p.a[1], 1]), [p.b[0], p.b[1], 1]));
+  return nucleo(filas).slice(0, 3);
+}
+// Huesos que no cambian de largo: brazo, antebrazo, muslo, pierna (los dos lados) y hombros
+const HUESOS_FIJOS = [[11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28], [11, 12]];
+// Cuánto varía el largo de los huesos de un instante a otro con esta posición de cámaras
+// (0 = nada). Con una posición equivocada la profundidad sale mal y los huesos "estiran".
+function variacionHuesos(R, t, pares) {
+  const cams = [{ f: 1, cx: 0, cy: 0, R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] }, { f: 1, cx: 0, cy: 0, R, t }];
+  const porInstante = new Map();
+  for (const p of pares) { const clave = p.i + (p.cambio ? "c" : "n"); if (!porInstante.has(clave)) porInstante.set(clave, {}); porInstante.get(clave)[p.k] = p; }
+  const largos = HUESOS_FIJOS.map(() => []);
+  let delante = 0, total = 0;
+  for (const [clave, pts] of porInstante) {
+    // Lados cambiados o no: se queda la versión que mejor encaja
+    if (clave.endsWith("c") && porInstante.has(clave.slice(0, -1) + "n")) continue;
+    const X = {}; for (const k in pts) { const q = pts[k]; const P = triangularPunto(cams, [{ c: 0, x: q.na[0], y: q.na[1] }, { c: 1, x: q.nb[0], y: q.nb[1] }]); total++; if (P && P[2] > 0 && add3(matVec(R, P), t)[2] > 0) { X[k] = P; delante++; } }
+    HUESOS_FIJOS.forEach(([a, b], j) => { if (X[a] && X[b]) largos[j].push(norm3(sub3(X[a], X[b]))); });
+  }
+  const cvs = largos.filter(l => l.length >= 5).map(l => { l.sort((x, y) => x - y); const m = l[l.length >> 1]; const q1 = l[Math.floor(l.length * .25)], q3 = l[Math.floor(l.length * .75)]; return (q3 - q1) / (m || 1e-9); });
+  if (cvs.length < 3 || delante < .8 * total) return Infinity;
+  cvs.sort((x, y) => x - y); return cvs[cvs.length >> 1];
+}
+
 function poseRelativa(cam0, cam1, pares, umbralPx) {
   const nor = pares.map(p => ({ a: normal(cam0, p.a), b: normal(cam1, p.b) }));
+  pares.forEach((p, j) => { p.na = nor[j].a; p.nb = nor[j].b; });
   const fMed = (cam0.f + cam1.f) / 2, umbral = (umbralPx / fMed) ** 2, rnd = azar(12345);
+  const cuenta = E => { let n = 0; for (const p of nor) if (sampson(E, p.a, p.b) < umbral) n++; return n; };
+  const candidatos = [];
+  // a) Algoritmo de los 8 puntos con RANSAC: no supone nada sobre cómo están las cámaras
   let mejor = null;
   for (let it = 0; it < 400 && nor.length >= 8; it++) {
     const muestra = new Set(); while (muestra.size < 8) muestra.add(Math.floor(rnd() * nor.length));
-    const E = esencial8([...muestra].map(i => nor[i]));
-    let n = 0; for (const p of nor) if (sampson(E, p.a, p.b) < umbral) n++;
+    const E = esencial8([...muestra].map(i => nor[i])), n = cuenta(E);
     if (!mejor || n > mejor.n) mejor = { E, n };
   }
-  if (!mejor || mejor.n < 16) return null;
-  const buenos = nor.filter(p => sampson(mejor.E, p.a, p.b) < umbral);
-  const E = esencial8(buenos);
-  const pose = poseDeEsencial(E, buenos.length > 400 ? buenos.filter((_, i) => i % Math.ceil(buenos.length / 400) === 0) : buenos);
+  if (mejor && mejor.n >= 16) {
+    const buenos = nor.filter(p => sampson(mejor.E, p.a, p.b) < umbral), E = esencial8(buenos);
+    const pose = poseDeEsencial(E, buenos.length > 400 ? buenos.filter((_, i) => i % Math.ceil(buenos.length / 400) === 0) : buenos);
+    candidatos.push({ R: pose.R, t: pose.t, n: cuenta(E), origen: "8 puntos" });
+  }
+  // b) Móviles casi derechos (sobre un apoyo, quizá mirando un poco hacia arriba o abajo): se
+  //    prueban todos los giros alrededor del eje vertical cada 5° y cabeceos de hasta ±30°.
+  //    Si el tirador casi no se mueve, el método a) puede dar una solución falsa y esta no.
+  const muestra = nor.length > 600 ? nor.filter((_, i) => i % Math.ceil(nor.length / 600) === 0) : nor;
+  const rejilla = [];
+  for (let p0 = -20; p0 <= 20; p0 += 10) for (let p1 = -30; p1 <= 30; p1 += 10) for (let y = 0; y < 360; y += 5) {
+    const R = matMul(matMul(rotX(p1 * Math.PI / 180), rotY(y * Math.PI / 180)), rotX(-p0 * Math.PI / 180));
+    const t = tDeR(R, muestra), E = matMul(skew(t), R);
+    let n = 0; for (const p of muestra) if (sampson(E, p.a, p.b) < umbral) n++;
+    rejilla.push({ R, t, n });
+  }
+  rejilla.sort((a, b) => b.n - a.n);
+  for (const g of rejilla.slice(0, 12)) {
+    // t y -t: la buena deja los puntos delante de las dos cámaras
+    const E = matMul(skew(g.t), g.R), pose = poseDeEsencial(E, muestra.filter((_, i) => i % 3 === 0));
+    candidatos.push({ R: pose.R, t: pose.t, n: cuenta(E), origen: "rejilla" });
+  }
+  if (!candidatos.length) return null;
+  // Entre los que explican casi tantos puntos como el mejor, gana el que deja los huesos con largo constante
+  const nMax = Math.max(...candidatos.map(c => c.n));
+  const validos = candidatos.filter(c => c.n >= .7 * nMax);
+  validos.forEach(c => { c.cv = variacionHuesos(c.R, c.t, pares); });
+  validos.sort((a, b) => a.cv - b.cv);
+  const elegido = validos[0];
+  if (!elegido || elegido.n < 16) return null;
+  const E = matMul(skew(elegido.t), elegido.R);
   const indices = []; nor.forEach((p, i) => { if (sampson(E, p.a, p.b) < umbral * 2.25) indices.push(i); });
-  return { R: pose.R, t: pose.t, indices, proporcion: indices.length / nor.length };
+  return { R: elegido.R, t: elegido.t, indices, proporcion: indices.length / nor.length, variacion: elegido.cv, origen: elegido.origen };
 }
 
 // ---------- Afinado conjunto (Levenberg-Marquardt) ----------
@@ -240,7 +300,7 @@ export const PUNTOS_CALIBRAR = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 2
 // ---------- Calibrar ----------
 // vistas: [{W, H, fotos: [lm | null por instante]}], todas con los mismos instantes (ya sincronizadas).
 // lm = 33 puntos {x, y, v} en píxeles. Devuelve {cams, errorMedio (px), usados, aviso}.
-export function calibrar(vistas, { confianza = .7, umbralPx = null } = {}) {
+export function calibrar(vistas, { confianza = .6, umbralPx = null } = {}) {
   const n = vistas.length;
   let cams = vistas.map(v => camaraInicial(v.W, v.H));
   const umbral = umbralPx ?? .012 * Math.max(vistas[0].W, vistas[0].H); // ≈ 23 px en 1080p
@@ -393,6 +453,37 @@ export function suavizar(instantes, ancho = 2) {
     if (vecinos.length < 3) return X;
     return [0, 1, 2].map(d => { const v = vecinos.map(Y => Y[d]).sort((a, b) => a - b); return v[v.length >> 1]; });
   }));
+}
+
+// ---------- Sincronía por el movimiento ----------
+// Si no se puede leer el sonido, los vídeos se alinean por el propio movimiento: la altura de
+// la muñeca más alta respecto a la nariz, medida en "troncos" (hombros-caderas) para que no
+// dependa de la distancia ni del zoom. Sube y baja igual en todas las cámaras (todas están
+// derechas), así que basta buscar el desfase con el que las dos curvas se parecen más.
+export function senalMovimiento(lm) {
+  if (!lm) return null;
+  const hom = [(lm[11].x + lm[12].x) / 2, (lm[11].y + lm[12].y) / 2], cad = [(lm[23].x + lm[24].x) / 2, (lm[23].y + lm[24].y) / 2];
+  const tronco = Math.hypot(hom[0] - cad[0], hom[1] - cad[1]);
+  if (tronco < 5) return null;
+  return (lm[0].y - Math.min(lm[15].y, lm[16].y)) / tronco;
+}
+// a, b: señales muestreadas cada "paso" segundos en el reloj de su propio vídeo (null = no se ve).
+// Devuelve el desfase d (en s) tal que el instante t del vídeo A es el t + d del vídeo B,
+// y la correlación (1 = curvas idénticas). Se buscan desfases de hasta ±maxDesfase s.
+export function desfasePorMovimiento(a, b, paso, { maxDesfase = 30, minSolape = 4 } = {}) {
+  const corr = k => { // correlación de Pearson con el vídeo B adelantado k muestras
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    for (let i = 0; i < a.length; i++) { const x = a[i], y = b[i + k]; if (x == null || y == null) continue; n++; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y; }
+    if (n < minSolape / paso) return -2;
+    const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+    return va > 1e-9 && vb > 1e-9 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : -2;
+  };
+  const K = Math.round(maxDesfase / paso); let mejor = { k: 0, c: -2 };
+  for (let k = -K; k <= K; k++) { const c = corr(k); if (c > mejor.c) mejor = { k, c }; }
+  // Afinado entre muestras con una parábola por los tres mejores puntos
+  const c0 = corr(mejor.k - 1), c2 = corr(mejor.k + 1); let fino = 0;
+  if (c0 > -2 && c2 > -2) { const den = c0 - 2 * mejor.c + c2; if (den < 0) fino = Math.max(-.5, Math.min(.5, .5 * (c0 - c2) / den)); }
+  return { desfase: (mejor.k + fino) * paso, corr: mejor.c };
 }
 
 // ---------- Ángulos ----------
