@@ -37,7 +37,8 @@ canvas{width:100%;display:block;border-radius:10px;background:var(--stage);touch
 .tiros button{margin:0 6px 6px 0}
 input[type=range]{width:100%}
 small{color:var(--muted)}
-#videos{position:fixed;left:-10000px;top:0;width:320px;height:180px;opacity:0;pointer-events:none}
+#videos{display:flex;gap:8px;margin-top:10px}#videos video{flex:1;min-width:0;max-height:160px;background:#000;border-radius:8px}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px;font-size:.92rem}
 </style>
 <header>
   <h1>Prueba 3D del tiro</h1>
@@ -58,6 +59,7 @@ small{color:var(--muted)}
       <button class="prim" id="analizar" disabled>Analizar</button>
     </div>
     <div id="estado"></div><div id="barra"><i></i></div>
+    <div id="videos"></div>
   </section>
 
   <section class="card" id="resultado" hidden>
@@ -70,14 +72,15 @@ small{color:var(--muted)}
     <h2>3. Tiro en 3D</h2>
     <div class="escena">
       <div>
-        <canvas id="c3d" width="960" height="720" aria-label="Muñeco 3D del tiro; arrastra para girarlo"></canvas>
+        <canvas id="c3d" width="960" height="720" aria-label="Tirador en 3D; arrastra para girarlo"></canvas>
         <div class="fila" style="margin-top:8px">
           <button id="play">▶</button>
           <select id="vel"><option value=".25">x0,25</option><option value=".5">x0,5</option><option value="1">x1</option></select>
           <span id="tiempo" style="font-family:var(--mono);font-size:.9rem"></span>
         </div>
+        <div class="ctrl"><label><input type="checkbox" id="verImagen" checked> Imagen real</label><label><input type="checkbox" id="verEsqueleto" checked> Esqueleto 3D</label><label><input type="checkbox" id="verAngulos" checked> Ángulos</label></div>
         <input type="range" id="slider" min="0" max="0" value="0">
-        <small>Arrastra el muñeco para girarlo. Doble clic: vuelve a la vista lateral.</small>
+        <small>Arrastra para girar (o flechas del teclado). Doble clic: vuelve a la vista de la cámara 1. Solo hay imagen real desde donde estaban los móviles; entre uno y otro se funden y la imagen es aproximada.</small>
       </div>
       <dl class="datos" id="datos"></dl>
     </div>
@@ -90,8 +93,6 @@ small{color:var(--muted)}
     <canvas id="c2d" width="960" height="540"></canvas>
   </section>
 </main>
-<div id="videos"></div>
-
 <script type="module">
 import { senalMovimiento, desfasePorMovimiento, calibrar, triangularInstante, suavizar, marcoReal, angulo, proyectar, centroCamara } from "./tri3d.js";
 const $ = s => document.querySelector(s);
@@ -105,9 +106,9 @@ const vision = async () => visionMod || (visionMod = await import(MP + "vision_b
 async function bajar(f) { if (!modelos[f]) { const r = await fetch(MP + f); if (!r.ok) throw new Error("no se encuentra " + f); modelos[f] = new Uint8Array(await r.arrayBuffer()); } return modelos[f]; }
 // Un detector por cámara: en modo VIDEO, MediaPipe sigue a la persona de un fotograma al siguiente,
 // así que no se puede saltar de un vídeo a otro con el mismo.
-async function detector(tipo) {
+async function detector(tipo, mascara = false) {
   const { PoseLandmarker } = await vision();
-  return PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: await bajar(`pose_landmarker_${tipo}.wasm`), delegate: "CPU" }, runningMode: "VIDEO", numPoses: 1 });
+  return PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: await bajar(`pose_landmarker_${tipo}.wasm`), delegate: "CPU" }, runningMode: "VIDEO", numPoses: 1, outputSegmentationMasks: mascara });
 }
 
 function estado(txt, p) { $("#estado").textContent = txt || ""; $("#barra i").style.width = ((p || 0) * 100) + "%"; }
@@ -157,10 +158,34 @@ async function palmada(file) {
 
 // ---------- Pose ----------
 let reloj = 0; // MediaPipe pide marcas de tiempo siempre crecientes
-async function poseEn(v, det, t, esperar) {
-  const antes = v.currentTime; await irA(v, t); if (esperar && Math.abs(v.currentTime - antes) > 1e-3) await cuadroListo(v);
+// Siempre se espera a que el fotograma esté pintado: si no, Safari puede dar el fotograma
+// anterior y los puntos quedan desplazados respecto a la imagen.
+async function poseEn(v, det, t, recortar = false) {
+  const antes = v.currentTime; await irA(v, t); if (Math.abs(v.currentTime - antes) > 1e-3) await cuadroListo(v);
   reloj += 17; const r = det.detectForVideo(v, reloj), p = r.landmarks?.[0];
-  return p ? p.map(q => ({ x: q.x * v.videoWidth, y: q.y * v.videoHeight, v: q.visibility ?? 1 })) : null;
+  const lm = p ? p.map(q => ({ x: q.x * v.videoWidth, y: q.y * v.videoHeight, v: q.visibility ?? 1 })) : null;
+  let rec = null;
+  if (recortar && lm && r.segmentationMasks?.[0]) rec = await recorte(v, lm, r.segmentationMasks[0]);
+  r.segmentationMasks?.forEach(m => m.close?.());
+  return recortar ? { lm, rec } : lm;
+}
+// Recorta al tirador del fotograma con la máscara de MediaPipe (fondo transparente).
+// Se guarda pequeño (360 px de alto) para que quepan todos los fotogramas del tiro en memoria.
+async function recorte(v, lm, mask) {
+  const W = v.videoWidth, H = v.videoHeight, vis = lm.filter(p => p.v > .3);
+  if (vis.length < 8) return null;
+  let x0 = Math.min(...vis.map(p => p.x)), x1 = Math.max(...vis.map(p => p.x)), y0 = Math.min(...vis.map(p => p.y)), y1 = Math.max(...vis.map(p => p.y));
+  const h = y1 - y0; x0 -= .25 * h; x1 += .25 * h; y0 -= .3 * h; y1 += .08 * h; // margen para manos, balón y pies
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
+  const s = Math.min(360 / (y1 - y0), 600 / (x1 - x0)), cw = Math.max(1, Math.round((x1 - x0) * s)), ch = Math.max(1, Math.round((y1 - y0) * s));
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; const g = cv.getContext("2d", { willReadFrequently: true });
+  g.drawImage(v, x0, y0, x1 - x0, y1 - y0, 0, 0, cw, ch);
+  const img = g.getImageData(0, 0, cw, ch), m = mask.getAsFloat32Array(), mw = mask.width, mh = mask.height;
+  for (let j = 0; j < ch; j++) { const my = Math.min(mh - 1, Math.floor((y0 + j / s) * mh / H)); for (let i = 0; i < cw; i++) {
+    const mx = Math.min(mw - 1, Math.floor((x0 + i / s) * mw / W)), a = Math.max(0, Math.min(1, (m[my * mw + mx] - .25) / .4));
+    img.data[(j * cw + i) * 4 + 3] = a * 255; } }
+  g.putImageData(img, 0, 0);
+  return { bmp: await createImageBitmap(cv), x0, y0, s };
 }
 // Interpola los puntos 2D entre dos fotogramas para tener el instante exacto (sincronía fina)
 function pearson(x, y) { let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; x.forEach((a, i) => { const b = y[i]; if (a == null || b == null) return; n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; });
@@ -168,7 +193,7 @@ function pearson(x, y) { let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; x
 function mezclar(a, b, u) { if (!a || !b) return u < .5 ? a : b; return a.map((p, k) => ({ x: p.x + (b[k].x - p.x) * u, y: p.y + (b[k].y - p.y) * u, v: Math.min(p.v, b[k].v) })); }
 
 // ---------- Estado ----------
-let modoSinc = [], cams = null, marco = null, puntos = [], tiempos = [], fotosTiro = [], vids = [], dets = [], offs = [], fpss = [], cur = 0, girando = false;
+let crudo = [], detsM = [], modoSinc = [], cams = null, marco = null, puntos = [], tiempos = [], fotosTiro = [], vids = [], dets = [], offs = [], fpss = [], cur = 0, girando = false;
 let yaw = 0, pitch = .15; const mano = () => $("#mano").value;
 
 $("#analizar").onclick = async () => {
@@ -178,7 +203,7 @@ $("#analizar").onclick = async () => {
 };
 
 async function analizar() {
-  $("#videos").innerHTML = ""; vids = []; dets = []; offs = []; fpss = [];
+  $("#videos").innerHTML = ""; vids = []; dets = []; detsM = []; offs = []; fpss = [];
   const fs = ficheros.filter(Boolean); if (ficheros[0] !== fs[0]) throw new Error("falta el vídeo de la cámara 1 (lateral)");
   estado("Abriendo los vídeos…", .02);
   for (const f of fs) vids.push(await cargarVideo(f));
@@ -193,7 +218,7 @@ async function analizar() {
   for (let c = 0; c < vids.length; c++) {
     const N = Math.floor(Math.min(120, vids[c].duration - .05) / paso);
     for (let i = 0; i <= N; i++) {
-      propias[c].push(await poseEn(vids[c], dets[c], i * paso, false));
+      propias[c].push(await poseEn(vids[c], dets[c], i * paso));
       if (i % 10 === 0) estado(`Pasada rápida, cámara ${c + 1} de ${vids.length}: ${Math.round(i * paso)} de ${Math.round(N * paso)} s`, .08 + .5 * (c + i / N) / vids.length);
     }
   }
@@ -247,10 +272,11 @@ async function verTiro(pico) {
   try {
     const a = pico - 1.4, b = pico + .8, dt = 1 / 60, margen = .2;
     // Fotogramas reales de cada cámara en ese tramo (con su instante en el reloj de la cámara 1)
-    const crudo = [];
+    crudo = [];
     for (let c = 0; c < vids.length; c++) {
       const fps = fpss[c], n0 = Math.floor((a - margen + offs[c]) * fps), n1 = Math.ceil((b + margen + offs[c]) * fps), lista = [];
-      for (let n = Math.max(0, n0); n <= n1; n++) { lista.push({ t: n / fps - offs[c], lm: await poseEn(vids[c], dets[c], (n + .5) / fps, true) }); if (n % 8 === 0) estado(`Analizando el tiro, cámara ${c + 1}…`, (c + (n - n0) / (n1 - n0)) / vids.length); }
+      if (!detsM[c]) detsM[c] = await detector($("#modelo").value, true);
+      for (let n = Math.max(0, n0); n <= n1; n++) { const r = await poseEn(vids[c], detsM[c], (n + .5) / fps, true); lista.push({ t: n / fps - offs[c], lm: r.lm, rec: r.rec }); if (n % 8 === 0) estado(`Analizando el tiro, cámara ${c + 1}…`, (c + (n - n0) / (n1 - n0)) / vids.length); }
       crudo.push(lista);
     }
     // Sincronía fina para las cámaras alineadas por el movimiento: con todos los fotogramas del
@@ -311,8 +337,45 @@ function vistaDe(X, cv) { // rota alrededor del eje vertical y luego inclina; pe
   const x1 = x * Math.cos(yaw) - z * Math.sin(yaw), z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
   const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
   const d = 10; if (d + z2 < 3) return null; // muy cerca del ojo o detrás: no se dibuja
-  const s = cv.height * .75 / (d + z2) * 2.6;
+  const s = cv.height * .75 / (d + z2) * 3.4;
   return [cv.width / 2 + x1 * s, cv.height * .62 - y2 * s];
+}
+// La imagen real: el recorte del tirador de la cámara que mira más parecido a como miras tú.
+// Se coloca con una transformación afín (mueve, gira, escala y aplasta) que lleva sus puntos 2D
+// encima de los puntos 3D vistos desde tu ángulo; entre dos cámaras se funden las dos imágenes.
+const PUNTOS_AJUSTE = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32];
+function ajusteAfin(pares) { // pares: [[px,py],[qx,qy]] → matriz que lleva p a q
+  const n = pares.length; if (n < 4) return null;
+  let mp = [0, 0], mq = [0, 0]; pares.forEach(([p, q]) => { mp[0] += p[0] / n; mp[1] += p[1] / n; mq[0] += q[0] / n; mq[1] += q[1] / n; });
+  let sxx = 0, sxy = 0, syy = 0, a = 0, b = 0, ar = 0, br = 0; const Sq = [[0, 0], [0, 0]];
+  pares.forEach(([p, q]) => { const x = p[0] - mp[0], y = p[1] - mp[1], u = q[0] - mq[0], v = q[1] - mq[1];
+    sxx += x * x; sxy += x * y; syy += y * y; a += x * u + y * v; b += x * v - y * u; ar += -x * u + y * v; br += -x * v - y * u;
+    Sq[0][0] += x * u; Sq[0][1] += y * u; Sq[1][0] += x * v; Sq[1][1] += y * v; });
+  const s2 = sxx + syy; if (s2 < 1e-6) return null;
+  // Semejanza (sin aplastar), normal o en espejo (cuando se mira desde el otro lado)
+  const sim = (Math.hypot(a, b) >= Math.hypot(ar, br)) ? [[a / s2, -b / s2], [b / s2, a / s2]] : [[-ar / s2, -br / s2], [-br / s2, ar / s2]];
+  // Afín con un poco de "freno" hacia la semejanza: así aplasta la imagen al mirar de lado sin deformarla de más
+  const lam = .15 * s2, A = [[sxx + lam, sxy], [sxy, syy + lam]], det = A[0][0] * A[1][1] - A[0][1] * A[1][0];
+  const fila = r => { const bx = Sq[r][0] + lam * sim[r][0], by = Sq[r][1] + lam * sim[r][1]; return [(bx * A[1][1] - by * A[0][1]) / det, (by * A[0][0] - bx * A[1][0]) / det]; };
+  const M = [fila(0), fila(1)];
+  return { M, t: [mq[0] - M[0][0] * mp[0] - M[0][1] * mp[1], mq[1] - M[1][0] * mp[0] - M[1][1] * mp[1]] };
+}
+function fotogramaCercano(c, t) { let mejor = null; for (const x of crudo[c] || []) if (x.rec && (!mejor || Math.abs(x.t - t) < Math.abs(mejor.t - t))) mejor = x; return mejor && Math.abs(mejor.t - t) < .1 ? mejor : null; }
+function dibujarPersona(g, cv, c, alfa, P) {
+  const f = fotogramaCercano(c, tiempos[cur]); if (!f) return false;
+  const pares = [];
+  for (const k of PUNTOS_AJUSTE) { if (!P[k] || f.lm[k].v < .5) continue; const q = vistaDe(P[k], cv); if (!q) continue; pares.push([[(f.lm[k].x - f.rec.x0) * f.rec.s, (f.lm[k].y - f.rec.y0) * f.rec.s], q]); }
+  const T = ajusteAfin(pares); if (!T) return false;
+  g.save(); g.globalAlpha = alfa; g.setTransform(T.M[0][0], T.M[1][0], T.M[0][1], T.M[1][1], T.t[0], T.t[1]); g.drawImage(f.rec.bmp, 0, 0); g.restore();
+  return true;
+}
+function arcoAngulo(g, cv, A, B, C, texto, color) { // marca un ángulo en la articulación B
+  const a = vistaDe(A, cv), b = vistaDe(B, cv), c = vistaDe(C, cv); if (!a || !b || !c) return;
+  const r = 26, t1 = Math.atan2(a[1] - b[1], a[0] - b[0]), t2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+  let d = t2 - t1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  g.strokeStyle = color; g.lineWidth = 3; g.beginPath(); g.arc(b[0], b[1], r, t1, t1 + d, d < 0); g.stroke();
+  const tm = t1 + d / 2; g.font = "700 26px system-ui"; g.lineWidth = 5; g.strokeStyle = "rgba(0,0,0,.75)"; g.fillStyle = color;
+  const x = b[0] + Math.cos(tm) * (r + 30), y = b[1] + Math.sin(tm) * (r + 30) + 9; g.textAlign = "center"; g.strokeText(texto, x, y); g.fillText(texto, x, y); g.textAlign = "start";
 }
 function dibujar() {
   const cv = $("#c3d"), g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height);
@@ -325,17 +388,41 @@ function dibujar() {
   for (let i = -3; i <= 3; i++) { // suelo: cuadrícula de 6 × 6 m, líneas cada metro
     linea(vistaDe([i, 0, -3], cv), vistaDe([i, 0, 3], cv)); linea(vistaDe([-3, 0, i], cv), vistaDe([3, 0, i], cv));
   }
-  // Cámaras
-  g.font = "600 22px system-ui"; g.fillStyle = "#9aa7b6";
-  cams.forEach((c, i) => { let C = marco.aMetros(centroCamara(c)); C = [C[0] - pies[0], C[1], C[2] - pies[2]]; const p = vistaDe(C, cv); if (!p) return; g.fillRect(p[0] - 7, p[1] - 7, 14, 14); g.fillText("Cámara " + (i + 1), p[0] + 12, p[1] + 7); });
+  // Sombra en el suelo bajo los pies
+  const pm = med(P, 27, 28); if (pm) { const c0 = vistaDe([pm[0], 0, pm[2]], cv), cx = vistaDe([pm[0] + .35, 0, pm[2]], cv), cz = vistaDe([pm[0], 0, pm[2] + .35], cv);
+    if (c0 && cx && cz) { g.fillStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.ellipse(c0[0], c0[1], Math.max(8, Math.hypot(cx[0] - c0[0], cx[1] - c0[1], cz[0] - c0[0])), Math.max(4, Math.abs(cz[1] - c0[1]) + 4), 0, 0, 7); g.fill(); } }
+  // Cámaras, y cuál se parece más a tu punto de vista
+  const ver = [Math.sin(yaw), Math.cos(yaw)], cuerpo = med(P, 23, 24) || pm || [0, 1, 0];
+  const angs = cams.map((c, i) => { let C = marco.aMetros(centroCamara(c)); C = [C[0] - pies[0], C[1], C[2] - pies[2]];
+    const d = [cuerpo[0] - C[0], cuerpo[2] - C[2]], n = Math.hypot(...d) || 1; return { i, C, a: Math.acos(Math.max(-1, Math.min(1, (d[0] * ver[0] + d[1] * ver[1]) / n))) * 180 / Math.PI }; });
+  g.font = "600 22px system-ui";
+  angs.forEach(({ i, C }) => { const p = vistaDe(C, cv); if (!p) return; g.fillStyle = "#9aa7b6"; g.fillRect(p[0] - 7, p[1] - 7, 14, 14); g.fillText("Cámara " + (i + 1), p[0] + 12, p[1] + 7); });
+  const orden = angs.slice().sort((x, y) => x.a - y.a);
   // Trayectoria de la muñeca de tiro
-  const l = L(); g.strokeStyle = "rgba(255,138,61,.45)"; g.lineWidth = 2; g.beginPath(); let empezado = false;
+  const l = L(); g.strokeStyle = "rgba(255,138,61,.6)"; g.lineWidth = 3; g.beginPath(); let empezado = false;
   puntos.forEach(Q => { if (!Q[l.wr]) return; const p = vistaDe([Q[l.wr][0] - pies[0], Q[l.wr][1], Q[l.wr][2] - pies[2]], cv); if (!p) return; empezado ? g.lineTo(...p) : g.moveTo(...p); empezado = true; }); g.stroke();
-  // Huesos
-  const tiro = new Set([l.sh, l.el, l.wr]);
-  for (const [a, b] of HUESOS) { if (!P[a] || !P[b]) continue; const pa = vistaDe(P[a], cv), pb = vistaDe(P[b], cv); if (!pa || !pb) continue;
-    g.strokeStyle = tiro.has(a) && tiro.has(b) ? "#ff8a3d" : "#e7ecf2"; g.lineWidth = tiro.has(a) && tiro.has(b) ? 7 : 5; g.lineCap = "round"; g.beginPath(); g.moveTo(...pa); g.lineTo(...pb); g.stroke(); }
-  if (P[0] && vistaDe(P[0], cv)) { const p = vistaDe(P[0], cv); g.fillStyle = "#e7ecf2"; g.beginPath(); g.arc(p[0], p[1], 12, 0, 7); g.fill(); }
+  // Imagen real del tirador: la cámara más parecida y, si la segunda está cerca, fundida con ella
+  let fuente = "";
+  if ($("#verImagen").checked) {
+    const [m1, m2] = orden, mezcla = m2 ? Math.max(0, 1 - (m2.a - m1.a) / 30) * .5 : 0;
+    if (dibujarPersona(g, cv, m1.i, 1, P)) fuente = `Imagen real de la cámara ${m1.i + 1}`;
+    if (mezcla > .02 && dibujarPersona(g, cv, m2.i, mezcla, P)) fuente += ` fundida con la ${m2.i + 1}`;
+    if (orden[0].a > 60) fuente += " (aproximada: no hay móvil desde aquí)";
+  }
+  // Esqueleto 3D encima
+  if ($("#verEsqueleto").checked) {
+    const tiro = new Set([l.sh, l.el, l.wr]), fino = $("#verImagen").checked;
+    for (const [a, b] of HUESOS) { if (!P[a] || !P[b]) continue; const pa = vistaDe(P[a], cv), pb = vistaDe(P[b], cv); if (!pa || !pb) continue;
+      const t = tiro.has(a) && tiro.has(b); g.strokeStyle = t ? "#ff8a3d" : (fino ? "rgba(231,236,242,.75)" : "#e7ecf2"); g.lineWidth = fino ? (t ? 5 : 2.5) : (t ? 7 : 5); g.lineCap = "round"; g.beginPath(); g.moveTo(...pa); g.lineTo(...pb); g.stroke(); }
+    if (!fino && P[0] && vistaDe(P[0], cv)) { const p = vistaDe(P[0], cv); g.fillStyle = "#e7ecf2"; g.beginPath(); g.arc(p[0], p[1], 12, 0, 7); g.fill(); }
+  }
+  // Ángulos de codo y rodilla de la mano de tiro, en 3D
+  if ($("#verAngulos").checked) {
+    const m = medidasEn(puntos[cur]);
+    if (m.codo != null) arcoAngulo(g, cv, P[l.sh], P[l.el], P[l.wr], fmt(m.codo, 0) + "°", "#ffd166");
+    if (m.rodilla != null) arcoAngulo(g, cv, P[l.hip], P[l.kn], P[l.an], fmt(m.rodilla, 0) + "°", "#7bdff2");
+  }
+  g.font = "600 22px system-ui"; g.fillStyle = "#cfd8e3"; g.fillText(fuente, 18, 34);
   pintarDatos();
 }
 // Girar arrastrando
@@ -343,7 +430,12 @@ function dibujar() {
   cv.onpointerdown = e => { x0 = e.clientX; y0 = e.clientY; cv.setPointerCapture(e.pointerId); };
   cv.onpointermove = e => { if (x0 == null) return; yaw += (e.clientX - x0) * .01; pitch = Math.max(-.2, Math.min(1.4, pitch + (e.clientY - y0) * .01)); x0 = e.clientX; y0 = e.clientY; dibujar(); };
   cv.onpointerup = () => { x0 = null; };
-  cv.ondblclick = () => { yaw = 0; pitch = .15; dibujar(); }; }
+  cv.ondblclick = () => { yaw = 0; pitch = .15; dibujar(); };
+  // Con el teclado: flechas para girar (15° cada pulsación)
+  cv.tabIndex = 0;
+  cv.onkeydown = e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!k) return; e.preventDefault();
+    yaw += k[0] * Math.PI / 12; pitch = Math.max(-.2, Math.min(1.4, pitch + k[1] * Math.PI / 24)); dibujar(); }; }
+["#verImagen", "#verEsqueleto", "#verAngulos"].forEach(id => $(id).onchange = () => dibujar());
 $("#slider").oninput = e => { cur = +e.target.value; dibujar(); comprobarLuego(); };
 let timer = null;
 $("#play").onclick = () => {
